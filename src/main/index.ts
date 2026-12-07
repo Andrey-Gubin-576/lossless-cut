@@ -243,7 +243,7 @@ async function openExternal(url: string) {
 
 function updateMenu() {
   assert.ok(mainWindow);
-  menu({ app, mainWindow, newVersion, isStoreBuild, openExternal });
+  menu({ app, mainWindow, newVersion, isStoreBuild, openExternal, checkForUpdates: manualCheckForUpdates });
 }
 
 async function changeLanguage(language: string | null) {
@@ -528,6 +528,30 @@ async function downloadUpdate(version: string) {
       });
       if (response === 0) openExternal(getReleaseUrl(version));
     } catch { /* ignore */ }
+  }
+}
+
+// Manual update check from the Help menu
+async function manualCheckForUpdates() {
+  try {
+    const version = await checkNewVersion();
+    assert.ok(mainWindow);
+    if (version) {
+      newVersion = version;
+      updateMenu();
+      void offerUpdate(version);
+    } else {
+      await dialog.showMessageBox(mainWindow, {
+        type: 'info',
+        title: i18n.t('Up to date'),
+        message: i18n.t('You are running the latest version of LosslessCut'),
+        buttons: [i18n.t('Ok')],
+        defaultId: 0,
+        noLink: true,
+      });
+    }
+  } catch (err) {
+    logger.error('Manual update check failed', err);
   }
 }
 

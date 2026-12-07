@@ -14,12 +14,13 @@ const esc = (val: string) => val.replaceAll('&', '&&');
 
 const { Menu } = electron;
 
-export default ({ app, mainWindow, newVersion, isStoreBuild, openExternal }: {
+export default ({ app, mainWindow, newVersion, isStoreBuild, openExternal, checkForUpdates }: {
   app: Electron.App,
   mainWindow: BrowserWindow,
   newVersion?: string | undefined,
   isStoreBuild: boolean,
   openExternal: (url: string) => void,
+  checkForUpdates: () => Promise<void>,
 }) => {
   // todo TS mainWindow.webContents.send
   const menu: (MenuItemConstructorOptions | MenuItem)[] = [
@@ -501,6 +502,11 @@ export default ({ app, mainWindow, newVersion, isStoreBuild, openExternal }: {
         {
           label: esc(t('Licenses')),
           click() { openExternal(licensesUrl); },
+        },
+        { type: 'separator' },
+        {
+          label: esc(t('Check for updates')),
+          click() { checkForUpdates(); },
         },
         ...(process.platform !== 'darwin' ? [{
           role: 'about' as const,
