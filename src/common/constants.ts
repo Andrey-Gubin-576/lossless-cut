@@ -4,7 +4,8 @@ import { getAppLinkUrl, websiteUrl } from './websiteUrls.ts';
 export { githubUrl, supportEmail } from './links.ts';
 
 export const homepageUrl = `${websiteUrl}/`;
-export const getReleaseUrl = (version: string) => `${githubUrl}/releases/tag/v${version}`;
+export const forkGithubUrl = 'https://github.com/Andrey-Gubin-576/lossless-cut';
+export const getReleaseUrl = (version: string) => `${forkGithubUrl}/releases/tag/v${version}`;
 export const compareReleasesUrl = (fromVersion: string, toVersion: string) => `${githubUrl}/compare/v${fromVersion}...v${toVersion}`;
 export const licensesUrl = getAppLinkUrl('licenses');
 export const thanksUrl = getAppLinkUrl('thanks');

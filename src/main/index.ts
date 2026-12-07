@@ -3,8 +3,8 @@ process.traceProcessWarnings = true;
 
 /* eslint-disable import/first */
 // eslint-disable-next-line import-js/no-extraneous-dependencies
-import electron, { BrowserWindow, nativeTheme, shell, app, ipcMain, Notification } from 'electron';
-import type { BrowserWindowConstructorOptions, NotificationConstructorOptions } from 'electron';
+import electron, { BrowserWindow, dialog, nativeTheme, shell, app, ipcMain, Notification } from 'electron';
+import type { BrowserWindowConstructorOptions, DownloadItem, NotificationConstructorOptions } from 'electron';
 import i18n from 'i18next';
 // eslint-disable-next-line import-js/no-extraneous-dependencies
 import debounce from 'lodash/debounce.js';
@@ -13,6 +13,7 @@ import JSON5 from 'json5';
 import remote from '@electron/remote/main/index.js';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { spawn } from 'node:child_process';
 import assert from 'node:assert';
 import timers from 'node:timers/promises';
 import { z } from 'zod';
@@ -34,7 +35,8 @@ import HttpServer from './httpServer.js';
 import isDev from './isDev.js';
 import isStoreBuild from './isStoreBuild.js';
 import { getAboutPanelOptions } from './aboutPanel.js';
-import { checkNewVersion } from './updateChecker.js';
+import { checkNewVersion, fetchLatestRelease } from './updateChecker.js';
+import { getReleaseUrl } from '../common/constants.js';
 import * as i18nCommon from './i18nCommon.js';
 import './i18n.js';
 import type { ApiActionRequest, Config } from '../common/types.js';
@@ -439,10 +441,93 @@ async function init() {
     if (!hasDisabledNetworking() && enableUpdateCheck && !isStoreBuild) {
       newVersion = await checkNewVersion();
       // newVersion = '1.2.3';
-      if (newVersion) updateMenu();
+      if (newVersion) {
+        updateMenu();
+        void offerUpdate(newVersion);
+      }
     }
   } catch (err) {
     logger.error('Failed to initialize', err);
+  }
+}
+
+// Fork updater: offer to download and run the installer from this fork's GitHub releases
+async function offerUpdate(version: string) {
+  try {
+    assert.ok(mainWindow);
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'info',
+      title: i18n.t('Update available'),
+      message: i18n.t('A new version of LosslessCut is available: {{version}}', { version }),
+      buttons: [
+        i18n.t('Update now'),
+        i18n.t('Open releases page'),
+        i18n.t('Later'),
+      ],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    });
+    if (response === 0) await downloadUpdate(version);
+    else if (response === 1) openExternal(getReleaseUrl(version));
+  } catch (err) {
+    logger.error('Failed to offer update', err);
+  }
+}
+
+async function downloadUpdate(version: string) {
+  try {
+    assert.ok(mainWindow);
+    const release = await fetchLatestRelease();
+    const { installerUrl, installerName } = release ?? {};
+    if (installerUrl == null) {
+      openExternal(getReleaseUrl(version));
+      return;
+    }
+
+    const destPath = join(app.getPath('temp'), installerName ?? `LosslessCut-Setup-${version}.exe`);
+
+    const { webContents } = mainWindow;
+    await new Promise<void>((resolve, reject) => {
+      const ses = webContents.session;
+      const listener = (_event: Electron.Event, item: DownloadItem) => {
+        ses.removeListener('will-download', listener);
+        item.setSavePath(destPath);
+        item.on('updated', (_e) => {
+          if (item.isPaused()) return;
+          const progress = item.getTotalBytes() > 0 ? item.getReceivedBytes() / item.getTotalBytes() : 0;
+          try { mainWindow?.setProgressBar(progress); } catch { /* window may be gone */ }
+        });
+        item.once('done', (_e, state) => {
+          if (state === 'completed') resolve();
+          else reject(new Error(`Update download failed: ${state}`));
+        });
+      };
+      ses.on('will-download', listener);
+      webContents.downloadURL(installerUrl);
+    });
+    mainWindow?.setProgressBar(-1);
+
+    // Run the downloaded installer (Inno Setup): shows progress, replaces the app
+    const installer = spawn(destPath, ['/SILENT', '/SUPPRESSMSGBOXES', '/CLOSEAPPLICATIONS'], { detached: true, stdio: 'ignore' });
+    installer.unref();
+    app.quit();
+  } catch (err) {
+    mainWindow?.setProgressBar(-1);
+    logger.error('Failed to download update', err);
+    try {
+      assert.ok(mainWindow);
+      const { response } = await dialog.showMessageBox(mainWindow, {
+        type: 'error',
+        title: i18n.t('Failed to download update'),
+        message: i18n.t('Failed to download update'),
+        buttons: [i18n.t('Open releases page'), i18n.t('Cancel')],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (response === 0) openExternal(getReleaseUrl(version));
+    } catch { /* ignore */ }
   }
 }
 
@@ -451,8 +536,7 @@ function focusWindow() {
     app.focus({ steal: true });
   } catch (err) {
     logger.error('Failed to focus window', err);
-  }
-}
+  }}
 
 function quitApp() {
   // allow HTTP API to respond etc.

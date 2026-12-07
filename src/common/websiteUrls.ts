@@ -27,8 +27,8 @@ export const appLinkTargets = {
   'privacy-policy': '/privacy-policy',
   // uploaded to each release by .github/workflows/build.yml
   licenses: `${githubUrl}/releases/latest/download/licenses.txt`,
-  // not a page: the update check in src/main/updateChecker.ts
-  'latest-release': 'https://api.github.com/repos/mifi/lossless-cut/releases/latest',
+  // not a page: the update check in src/main/updateChecker.ts (this fork's releases)
+  'latest-release': 'https://api.github.com/repos/Andrey-Gubin-576/lossless-cut/releases/latest',
   discussions: `${githubUrl}/discussions`,
   // the issue list, like mifi.no/losslesscut/bug-report
   'bug-report': `${githubUrl}/issues`,
