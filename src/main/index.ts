@@ -439,11 +439,12 @@ async function init() {
     const enableUpdateCheck = configStore.get('enableUpdateCheck');
 
     if (!hasDisabledNetworking() && enableUpdateCheck && !isStoreBuild) {
-      newVersion = await checkNewVersion();
-      // newVersion = '1.2.3';
-      if (newVersion) {
+      const checkedVersion = await checkNewVersion();
+      // const checkedVersion = '1.2.3';
+      if (checkedVersion) {
+        newVersion = checkedVersion;
         updateMenu();
-        void offerUpdate(newVersion);
+        void offerUpdate(checkedVersion);
       }
     }
   } catch (err) {
@@ -536,6 +537,18 @@ async function manualCheckForUpdates() {
   try {
     const version = await checkNewVersion();
     assert.ok(mainWindow);
+    if (version === null) {
+      await dialog.showMessageBox(mainWindow, {
+        type: 'warning',
+        title: i18n.t('Update check failed'),
+        message: i18n.t('Failed to check for updates'),
+        detail: i18n.t('Check your internet connection and try again'),
+        buttons: [i18n.t('Ok')],
+        defaultId: 0,
+        noLink: true,
+      });
+      return;
+    }
     if (version) {
       newVersion = version;
       updateMenu();

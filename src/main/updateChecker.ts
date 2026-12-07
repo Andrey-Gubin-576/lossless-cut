@@ -22,11 +22,13 @@ export async function fetchLatestRelease(): Promise<LatestRelease | undefined> {
   try {
     // Redirects to GitHub's "latest release" API (see websiteUrls.ts), which returns the latest published full release
     // (not drafts or prereleases): https://docs.github.com/en/rest/releases/releases#get-the-latest-release
+    // AbortSignal prevents a hung connection from stalling the startup update check
     const response = await fetch(getAppLinkUrl('latest-release'), {
       headers: {
         accept: 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28',
       },
+      signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const json = await response.json() as { tag_name: string, assets?: { name: string, browser_download_url: string }[] };
@@ -40,10 +42,11 @@ export async function fetchLatestRelease(): Promise<LatestRelease | undefined> {
   }
 }
 
-export async function checkNewVersion() {
+export async function checkNewVersion(): Promise<string | null | undefined> {
   try {
     const release = await fetchLatestRelease();
-    if (release == null) return undefined;
+    // Request failed (see fetchLatestRelease) — return null so a manual check can show an error instead of "up to date"
+    if (release == null) return null;
 
     const newestVersion = release.version;
 
@@ -53,10 +56,15 @@ export async function checkNewVersion() {
     logger.info('Current version', currentVersion);
     logger.info('Newest version', newestVersion);
 
-    if (semver.lt(currentVersion, newestVersion)) return newestVersion;
+    // Release tags may carry a suffix (e.g. v3.70.2-gubin-edition), which is not valid semver and would make semver.lt throw;
+    // compare using the leading semver-looking part of the tag instead
+    const newestSemver = semver.coerce(newestVersion)?.version;
+    if (newestSemver == null) return undefined;
+
+    if (semver.lt(currentVersion, newestSemver)) return newestVersion;
     return undefined;
   } catch (err) {
     logger.error('Failed to check github version', err instanceof Error ? err.message : String(err));
-    return undefined;
+    return null;
   }
 }
