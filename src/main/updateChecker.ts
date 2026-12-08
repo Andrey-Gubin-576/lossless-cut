@@ -2,7 +2,6 @@
 import electron from 'electron';
 import semver from 'semver';
 
-import { getAppLinkUrl } from '../common/websiteUrls.js';
 import logger from './logger.js';
 
 
@@ -20,10 +19,12 @@ export type LatestRelease = {
 // installer asset (LosslessCut-Setup-<version>.exe, see installer.iss)
 export async function fetchLatestRelease(): Promise<LatestRelease | undefined> {
   try {
-    // Redirects to GitHub's "latest release" API (see websiteUrls.ts), which returns the latest published full release
-    // (not drafts or prereleases): https://docs.github.com/en/rest/releases/releases#get-the-latest-release
+    // This fork's releases live on this fork's GitHub repo. Fetch the API directly (do NOT go through the
+    // losslesscut.app/go/latest-release redirect, which points at the upstream mifi repo).
+    // The "latest release" endpoint returns the latest published full release (not drafts or prereleases):
+    // https://docs.github.com/en/rest/releases/releases#get-the-latest-release
     // AbortSignal prevents a hung connection from stalling the startup update check
-    const response = await fetch(getAppLinkUrl('latest-release'), {
+    const response = await fetch('https://api.github.com/repos/Andrey-Gubin-576/lossless-cut/releases/latest', {
       headers: {
         accept: 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28',
