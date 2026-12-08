@@ -476,7 +476,68 @@ async function offerUpdate(version: string) {
   }
 }
 
+let updateProgressWindow: BrowserWindow | undefined;
+
+const closeUpdateProgressWindow = () => {
+  if (updateProgressWindow && !updateProgressWindow.isDestroyed()) updateProgressWindow.destroy();
+  updateProgressWindow = undefined;
+};
+
+const formatUpdateProgress = (receivedBytes: number, totalBytes: number) => {
+  const percent = totalBytes > 0 ? Math.round((receivedBytes / totalBytes) * 100) : 0;
+  return i18n.t('{{percent}}% ({{received}} of {{total}} MB)', {
+    percent,
+    received: (receivedBytes / 1048576).toFixed(1),
+    total: (totalBytes / 1048576).toFixed(1),
+  });
+};
+
+// Small window showing the update download progress (also mirrored on the taskbar)
+function createUpdateProgressWindow(version: string) {
+  closeUpdateProgressWindow();
+  const win = new BrowserWindow({
+    width: 440,
+    useContentSize: true,
+    height: 110,
+    ...(mainWindow ? { parent: mainWindow } : {}),
+    modal: false,
+    center: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    autoHideMenuBar: true,
+    title: i18n.t('Downloading update'),
+    show: false,
+  });
+  const label = i18n.t('Downloading LosslessCut {{version}}…', { version });
+  const initialProgress = formatUpdateProgress(0, 0);
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;padding:18px 22px;background:#202124;color:#e8eaed;font:13px/1.4 sans-serif}
+#label{margin-bottom:10px}
+#barOuter{height:8px;background:#3c4043;border-radius:4px;overflow:hidden}
+#barInner{height:100%;width:0%;background:#8ab4f8;transition:width .2s linear}
+#progress{margin-top:8px;font-size:12px;opacity:.75}
+</style></head><body>
+<div id="label">${label}</div>
+<div id="barOuter"><div id="barInner"></div></div>
+<div id="progress">${initialProgress}</div>
+</body></html>`;
+  void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  win.once('ready-to-show', () => win.show());
+  win.on('closed', () => { updateProgressWindow = undefined; });
+  updateProgressWindow = win;
+  return win;
+}
+
+const showUpdateProgress = (win: BrowserWindow, receivedBytes: number, totalBytes: number) => {
+  if (win.isDestroyed()) return;
+  const percent = totalBytes > 0 ? Math.round((receivedBytes / totalBytes) * 100) : 0;
+  void win.webContents.executeJavaScript(`document.getElementById('barInner').style.width='${percent}%';document.getElementById('progress').textContent=${JSON.stringify(formatUpdateProgress(receivedBytes, totalBytes))};`).catch(() => { /* window may be gone */ });
+};
+
 async function downloadUpdate(version: string) {
+  let progressWindow: BrowserWindow | undefined;
   try {
     assert.ok(mainWindow);
     const release = await fetchLatestRelease();
@@ -488,6 +549,8 @@ async function downloadUpdate(version: string) {
 
     const destPath = join(app.getPath('temp'), installerName ?? `LosslessCut-Setup-${version}.exe`);
 
+    progressWindow = createUpdateProgressWindow(version);
+    let lastUiUpdate = 0;
     const { webContents } = mainWindow;
     await new Promise<void>((resolve, reject) => {
       const ses = webContents.session;
@@ -498,6 +561,11 @@ async function downloadUpdate(version: string) {
           if (item.isPaused()) return;
           const progress = item.getTotalBytes() > 0 ? item.getReceivedBytes() / item.getTotalBytes() : 0;
           try { mainWindow?.setProgressBar(progress); } catch { /* window may be gone */ }
+          const now = Date.now();
+          if (progressWindow && !progressWindow.isDestroyed() && now - lastUiUpdate > 150) {
+            lastUiUpdate = now;
+            showUpdateProgress(progressWindow, item.getReceivedBytes(), item.getTotalBytes());
+          }
         });
         item.once('done', (_e, state) => {
           if (state === 'completed') resolve();
@@ -508,6 +576,7 @@ async function downloadUpdate(version: string) {
       webContents.downloadURL(installerUrl);
     });
     mainWindow?.setProgressBar(-1);
+    closeUpdateProgressWindow();
 
     // Run the downloaded installer (Inno Setup): shows progress, replaces the app
     const installer = spawn(destPath, ['/SILENT', '/SUPPRESSMSGBOXES', '/CLOSEAPPLICATIONS'], { detached: true, stdio: 'ignore' });
@@ -515,6 +584,7 @@ async function downloadUpdate(version: string) {
     app.quit();
   } catch (err) {
     mainWindow?.setProgressBar(-1);
+    closeUpdateProgressWindow();
     logger.error('Failed to download update', err);
     try {
       assert.ok(mainWindow);

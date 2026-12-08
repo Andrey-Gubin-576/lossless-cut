@@ -211,7 +211,9 @@
   "Donate": "Donate",
   "Done": "Done",
   "Download {{version}}": "Download {{version}}",
+  "Downloading LosslessCut {{version}}…": "Downloading LosslessCut {{version}}…",
   "Downloading URL": "Downloading URL",
+  "Downloading update": "Downloading update",
   "Duplicate current segment": "Duplicate current segment",
   "Duplicate segment": "Duplicate segment",
   "Duration": "Duration",
@@ -931,6 +933,7 @@
   "{{frameCount}} frames": "{{frameCount}} frames",
   "{{numFrames}} frames_one": "{{numFrames}} frames",
   "{{numFrames}} frames_other": "{{numFrames}} frames",
+  "{{percent}}% ({{received}} of {{total}} MB)": "{{percent}}% ({{received}} of {{total}} MB)",
   "{{selectedSegments}} of {{nonFilteredSegments}} segments selected": "{{selectedSegments}} of {{nonFilteredSegments}} segments selected",
   "⊞ Win": "⊞ Win",
   "⌘ Cmd": "⌘ Cmd"

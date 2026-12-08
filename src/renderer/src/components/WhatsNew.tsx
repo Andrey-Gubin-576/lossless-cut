@@ -1,18 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import semver from 'semver';
-import { FaCode, FaFile } from 'react-icons/fa';
 import Markdown from 'react-markdown';
 
 import * as Dialog from './Dialog';
 import useUserSettings from '../hooks/useUserSettings';
 import { appVersion, isMasBuild } from '../util';
 import versionsJson from '../versions.json';
-import Button from './Button';
 
 import styles from './WhatsNew.module.css';
-import { compareReleasesUrl, getReleaseUrl } from '../../../common/constants';
-import mainApi from '../mainApi';
 
 
 // see also generateVersions.ts
@@ -38,25 +34,17 @@ export default function WhatsNew() {
     <Dialog.Root defaultOpen>
       <Dialog.Portal>
         <Dialog.Overlay />
-        <Dialog.Content style={{ width: '60em' }} aria-describedby={undefined}>
+        <Dialog.Content style={{ width: '40em' }} aria-describedby={undefined}>
           <Dialog.Title>
             {t('What\'s new in LosslessCut?')}
           </Dialog.Title>
 
           <div>
-            // Show only the newest version's changes, not everything since the previously installed version
-            {matchingVersions.slice(0, 1).map(({ version, highlightsMd }, i) => {
-              // +1 because reverse order
-              const prevVersion = matchingVersions[i + 1]?.version ?? initialLastAppVersion;
-
+            {/* Show only the newest version's changes; all release details live on GitHub */}
+            {matchingVersions.slice(0, 1).map(({ version, highlightsMd }) => {
               return (
                 <div key={version} className={styles['version']}>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1em' }}>
-                    {!(isMasBuild && matchingVersions.length === 1) && <h2>v{version}</h2>}
-                    <Button onClick={() => mainApi.openExternal(getReleaseUrl(version))}><FaFile style={{ verticalAlign: 'middle' }} /> {t('All release notes')}</Button>
-                    <Button onClick={() => mainApi.openExternal(compareReleasesUrl(prevVersion, version))}><FaCode style={{ verticalAlign: 'middle' }} /> {t('All code changes')}</Button>
-                  </div>
-
+                  {!(isMasBuild && matchingVersions.length === 1) && <h2>v{version}</h2>}
 
                   {highlightsMd != null && (
                     <Markdown
