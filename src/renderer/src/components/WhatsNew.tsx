@@ -32,7 +32,7 @@ export default function WhatsNew() {
     .filter(({ version }) => semver.gt(version, initialLastAppVersion) && semver.lte(version, appVersion))
     .toSorted(({ version: a }, { version: b }) => semver.compare(b, a)), [initialLastAppVersion]);
 
-  if (initialLastAppVersion === appVersion) return null;
+  if (initialLastAppVersion === appVersion || matchingVersions.length === 0) return null;
 
   return (
     <Dialog.Root defaultOpen>
