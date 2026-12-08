@@ -44,7 +44,8 @@ export default function WhatsNew() {
           </Dialog.Title>
 
           <div>
-            {matchingVersions.map(({ version, highlightsMd }, i) => {
+            // Show only the newest version's changes, not everything since the previously installed version
+            {matchingVersions.slice(0, 1).map(({ version, highlightsMd }, i) => {
               // +1 because reverse order
               const prevVersion = matchingVersions[i + 1]?.version ?? initialLastAppVersion;
 
