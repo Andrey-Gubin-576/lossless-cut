@@ -1,6 +1,6 @@
 ; LosslessCut custom installer (Inno Setup 6)
 #define MyAppName "LosslessCut"
-#define MyAppVersion "3.70.9"
+#define MyAppVersion "3.70.10"
 #define MyAppExeName "LosslessCut.exe"
 
 [Setup]
@@ -14,7 +14,7 @@ UninstallDisplayName={#MyAppName} {#MyAppVersion}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 SetupIconFile=icon-build\app.ico
 OutputDir=installer
-OutputBaseFilename=LosslessCut-Setup-3.70.9
+OutputBaseFilename=LosslessCut-Setup-3.70.10
 Compression=lzma2/max
 SolidCompression=no
 WizardStyle=modern
@@ -40,3 +40,12 @@ Name: "{userappdata}\Microsoft\Internet Explorer\Quick Launch\{#MyAppName}"; Fil
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+; Auto-run the freshly installed app after a silent install (the updater's flow).
+; runasoriginaluser keeps the app non-elevated even though Setup runs elevated.
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait runasoriginaluser; Check: ShouldAutoLaunchAfterInstall
+
+[Code]
+function ShouldAutoLaunchAfterInstall: Boolean;
+begin
+  Result := WizardSilent;
+end;
