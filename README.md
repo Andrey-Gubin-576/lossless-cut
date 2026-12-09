@@ -19,9 +19,7 @@
 
 Готовый установщик Windows x64 (со встроенным FFmpeg 9.0 и всеми DLL) — в [релизах](https://github.com/Andrey-Gubin-576/lossless-cut/releases/latest):
 
-| Файл | Размер |
-|---|---|
-| `LosslessCut-Setup-3.70.2.exe` | ~175 МБ |
+Актуальный файл: `LosslessCut-Setup-<версия>.exe` (~175 МБ) — см. [последний релиз](https://github.com/Andrey-Gubin-576/lossless-cut/releases/latest).
 
 Установщик не подписан кодовой подписью, поэтому SmartScreen предупредит: «Подробнее» → «Выполнить в любом случае».
 

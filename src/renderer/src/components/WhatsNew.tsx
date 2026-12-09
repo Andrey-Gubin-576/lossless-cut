@@ -25,7 +25,8 @@ export default function WhatsNew() {
   }, [setLastAppVersion]);
 
   const matchingVersions = useMemo(() => versions
-    .filter(({ version }) => semver.gt(version, initialLastAppVersion) && semver.lte(version, appVersion))
+    // skip versions without release notes so the dialog never renders an empty body
+    .filter(({ version, highlightsMd }) => highlightsMd != null && semver.gt(version, initialLastAppVersion) && semver.lte(version, appVersion))
     .toSorted(({ version: a }, { version: b }) => semver.compare(b, a)), [initialLastAppVersion]);
 
   if (initialLastAppVersion === appVersion || matchingVersions.length === 0) return null;

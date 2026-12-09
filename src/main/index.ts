@@ -530,8 +530,8 @@ body{margin:0;padding:18px 22px;background:#202124;color:#e8eaed;font:13px/1.4 s
   return win;
 }
 
-const showUpdateProgress = (win: BrowserWindow, receivedBytes: number, totalBytes: number) => {
-  if (win.isDestroyed()) return;
+const showUpdateProgress = (win: BrowserWindow | undefined, receivedBytes: number, totalBytes: number) => {
+  if (win == null || win.isDestroyed()) return;
   const percent = totalBytes > 0 ? Math.round((receivedBytes / totalBytes) * 100) : 0;
   void win.webContents.executeJavaScript(`document.getElementById('barInner').style.width='${percent}%';document.getElementById('progress').textContent=${JSON.stringify(formatUpdateProgress(receivedBytes, totalBytes))};`).catch(() => { /* window may be gone */ });
 };
@@ -568,14 +568,18 @@ async function downloadUpdate(version: string) {
           }
         });
         item.once('done', (_e, state) => {
-          if (state === 'completed') resolve();
-          else reject(new Error(`Update download failed: ${state}`));
+          if (state === 'completed') {
+            // show 100% briefly before the window closes and the installer starts
+            showUpdateProgress(progressWindow, item.getTotalBytes(), item.getTotalBytes());
+            resolve();
+          } else reject(new Error(`Update download failed: ${state}`));
         });
       };
       ses.on('will-download', listener);
       webContents.downloadURL(installerUrl);
     });
     mainWindow?.setProgressBar(-1);
+    await timers.setTimeout(400);
     closeUpdateProgressWindow();
 
     // Run the downloaded installer (Inno Setup): shows progress, replaces the app
