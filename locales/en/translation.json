@@ -149,6 +149,7 @@
   "Copy to YouTube description/comment:": "Copy to YouTube description/comment:",
   "Copy to clipboard": "Copy to clipboard",
   "Copyright": "Copyright",
+  "Could not find the audio file referenced by the cue sheet": "Could not find the audio file referenced by the cue sheet",
   "Could not open media due to error {{errorCode}}": "Could not open media due to error {{errorCode}}",
   "Create byte sized segments": "Create byte sized segments",
   "Create chapters from merged segments? (slow)": "Create chapters from merged segments (slow)",

@@ -1874,6 +1874,18 @@ function App() {
         newFilePaths = await readVideoTs(firstNewFilePath);
       }
 
+      // A dropped cue sheet references its audio file: open that file instead, its tracks are then
+      // imported from the cue (like chapters)
+      if (newFilePaths.length === 1 && /\.cue$/i.test(firstNewFilePath)) {
+        const audioPath = await mainApi.resolveCueAudioPath(firstNewFilePath);
+        if (audioPath == null) {
+          errorToast(i18n.t('Could not find the audio file referenced by the cue sheet'));
+          return;
+        }
+        newFilePaths = [audioPath];
+        firstNewFilePath = audioPath;
+      }
+
       if (workingRef.current) return;
       try {
         setWorking({ text: i18n.t('Loading file') });

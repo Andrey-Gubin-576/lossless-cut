@@ -85,3 +85,36 @@ describe('cueSheetToChapters', () => {
     expect(chapters[1]).toMatchObject({ end: 300000 });
   });
 });
+
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { resolveCueAudioPath } from './cueSheet.js';
+
+describe('resolveCueAudioPath', () => {
+  it('resolves the audio file referenced by a dropped cue sheet', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'lc-cue-test-'));
+    const audioPath = join(dir, 'CDImage.wav');
+    await writeFile(audioPath, 'fake');
+    const cuePath = join(dir, 'album.cue');
+    await writeFile(cuePath, 'FILE "CDImage.wav" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n');
+    expect(await resolveCueAudioPath(cuePath)).toBe(audioPath);
+  });
+
+  it('tolerates windows-style paths and filename case differences', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'lc-cue-test-'));
+    const audioPath = join(dir, 'ABBA - Album.flac');
+    await writeFile(audioPath, 'fake');
+    const cuePath = join(dir, 'album.cue');
+    await writeFile(cuePath, 'FILE "c:\\music\\abba - ALBUM.FLAC" WAVE\n');
+    const resolved = await resolveCueAudioPath(cuePath);
+    expect(resolved?.toLowerCase()).toBe(audioPath.toLowerCase());
+  });
+
+  it('returns undefined when the audio file is missing', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'lc-cue-test-'));
+    const cuePath = join(dir, 'album.cue');
+    await writeFile(cuePath, 'FILE "missing.wav" WAVE\n');
+    expect(await resolveCueAudioPath(cuePath)).toBeUndefined();
+  });
+});

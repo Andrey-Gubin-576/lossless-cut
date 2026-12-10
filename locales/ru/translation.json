@@ -186,6 +186,7 @@
   "Copy to YouTube description/comment:": "Копировать в описание/комментарий YouTube:",
   "Copy to clipboard": "Копировать в буфер обмена",
   "Copyright": "Copyright",
+  "Could not find the audio file referenced by the cue sheet": "Не удалось найти аудиофайл, указанный в CUE-листе",
   "Could not open media due to error {{errorCode}}": "Не удалось открыть медиафайл из-за ошибки {{errorCode}}",
   "Create byte sized segments": "Создать сегменты заданного размера в байтах",
   "Create chapters from merged segments? (slow)": "Создать главы из сегментов объединения (медленно)",

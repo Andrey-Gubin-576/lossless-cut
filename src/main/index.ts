@@ -37,7 +37,7 @@ import isStoreBuild from './isStoreBuild.js';
 import { getAboutPanelOptions } from './aboutPanel.js';
 import { checkNewVersion, fetchLatestRelease } from './updateChecker.js';
 import { getReleaseUrl } from '../common/constants.js';
-import { readCueChapters } from './cueSheet.js';
+import { readCueChapters, resolveCueAudioPath } from './cueSheet.js';
 import * as i18nCommon from './i18nCommon.js';
 import './i18n.js';
 import type { ApiActionRequest, Config } from '../common/types.js';
@@ -678,6 +678,7 @@ const remoteApi = {
   readClipboardText: () => electron.clipboard.readText(),
   openExternal,
   readCueChapters,
+  resolveCueAudioPath,
 };
 
 export type RemoteApi = typeof remoteApi;

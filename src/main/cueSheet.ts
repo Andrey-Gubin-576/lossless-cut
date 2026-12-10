@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 
@@ -130,6 +130,37 @@ async function readCueText(audioPath: string): Promise<string | undefined> {
     }
   }
   return undefined;
+}
+
+// A dropped .cue file references its audio file via the FILE line: resolve it to an existing
+// audio file path (tolerating Windows paths and filename case differences), so the app can open
+// the audio and import the cue's tracks.
+export async function resolveCueAudioPath(cuePath: string): Promise<string | undefined> {
+  try {
+    const buf = await readFile(cuePath);
+    const text = decodeCueBuffer(buf);
+    const m = /^\s*FILE\s+"?([^"\r\n]+?)"?\s+\w+\s*$/im.exec(text);
+    if (m == null) return undefined;
+    const raw = m[1]!.trim().replace(/\\/g, '/');
+    const dir = dirname(cuePath);
+    const candidates = [join(dir, raw), join(dir, basename(raw))];
+    for (const candidate of candidates) {
+      try {
+        const fileStat = await stat(candidate);
+        if (fileStat.isFile()) return candidate;
+      } catch { /* candidate missing */ }
+    }
+    // Filename may differ in case (common with rips)
+    try {
+      const entries = await readdir(dir);
+      const lower = basename(raw).toLowerCase();
+      const match = entries.find((entry) => entry.toLowerCase() === lower);
+      if (match != null) return join(dir, match);
+    } catch { /* directory not readable */ }
+    return undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // Look for a cue sheet for the given audio file: an external .cue next to it, else an embedded
