@@ -4,7 +4,7 @@
   "desktopName": "losslesscut.desktop",
   "description": "The swiss army knife of lossless video/audio editing",
   "copyright": "Copyright © 2026 ${author}",
-  "version": "3.70.11",
+  "version": "3.70.12",
   "main": "./out/main/index.js",
   "homepage": "./",
   "type": "module",
@@ -162,7 +162,8 @@
       "buildResources": "build-resources"
     },
     "files": [
-      "out/**/*"
+      "out/**/*",
+      "!node_modules/electron/**"
     ],
     "asar": {
       "smartUnpack": false

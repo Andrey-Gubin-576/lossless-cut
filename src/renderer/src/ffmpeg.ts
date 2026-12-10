@@ -328,13 +328,24 @@ export async function readFileFfprobeMeta(filePath: string) {
     const { format, chapters = [] } = parsedJson;
     invariant(format != null);
 
+    // Audio formats never carry ffprobe chapters, but often come with a CUE sheet (external .cue file
+    // or an embedded cuesheet tag). Synthesize chapters from it, so tracks show up like chapters.
+    let finalChapters = chapters;
+    if (chapters.length === 0 && ['flac', 'ape', 'wv', 'tak', 'wav', 'aiff', 'mp3'].some((f) => format.format_name?.split(',').map((s) => s.trim()).includes(f))) {
+      const tags = format.tags as Record<string, string | undefined> | undefined;
+      const embeddedCue = tags == null ? undefined : Object.entries(tags).find(([key]) => key.toLowerCase() === 'cuesheet')?.[1];
+      const duration = Number.parseFloat(format.duration);
+      const cueChapters = await mainApi.readCueChapters({ path: filePath, duration: Number.isFinite(duration) ? duration : undefined, embeddedCue });
+      if (cueChapters.length > 0) finalChapters = cueChapters;
+    }
+
     const streams = (parsedJson.streams ?? []).map((s) => {
       if (/DJI_[^/\\]+SRT$/.test(filePath)) {
         return { ...s, guessedType: 'dji-gps-srt' as const };
       }
       return { ...s, guessedType: undefined };
     });
-    return { format, streams, chapters };
+    return { format, streams, chapters: finalChapters };
   } catch (err) {
     if (isExecaError(err) && err.code == null && err.exitCode != null) {
       throw new UnsupportedFileError('Unsupported file', { cause: err });
