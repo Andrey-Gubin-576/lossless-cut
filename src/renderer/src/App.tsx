@@ -63,7 +63,6 @@ import {
   RefuseOverwriteError, extractSubtitleTrackToSegments,
   mapRecommendedDefaultFormat,
   getFfCommandLine,
-  hasFfmpegMuxer,
 } from './ffmpeg';
 import { shouldCopyStreamByDefault, getAudioStreams, getRealVideoStreams, isAudioDefinitelyNotSupported, willPlayerProperlyHandleVideo, doesPlayerSupportHevcPlayback, getSubtitleStreams, enableVideoTrack, enableAudioTrack, canHtml5PlayerPlayStreams, isMatroska } from './util/streams';
 import { needsHvc1Tag } from './util/metadata';
@@ -1076,14 +1075,14 @@ function App() {
       return;
     }
 
-    // Some source formats (e.g. APE) have no ffmpeg muxer, so a lossless same-container cut is
-    // impossible. For audio-only files, offer a lossless transcode to FLAC instead; otherwise
-    // explain and abort with a clear message instead of a cryptic ffmpeg error later.
+    // These formats can be read but not written by ffmpeg (no muxer), so a lossless same-container
+    // cut is impossible. For audio-only files, offer a lossless transcode to FLAC instead
+    // (the audio gets re-encoded to FLAC, see getPerStreamFlags); otherwise explain and abort.
     invariant(fileFormat != null);
     let outFormat = fileFormat;
-    if (!(await hasFfmpegMuxer(fileFormat))) {
+    if (['ape', 'tak', 'shn', 'mac'].includes(fileFormat)) {
       const isAudioOnly = mainStreams.length > 0 && mainStreams.every((stream) => stream.codec_type === 'audio');
-      if (isAudioOnly && ['ape', 'tak', 'shn', 'mac'].includes(fileFormat)) {
+      if (isAudioOnly) {
         const fallback = 'flac';
         const confirmed = await askLosslessFallbackFormat({ from: fileFormat, to: fallback });
         if (!confirmed) return;

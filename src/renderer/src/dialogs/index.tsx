@@ -188,7 +188,7 @@ export async function askLosslessFallbackFormat({ from, to }: { from: string, to
   const { isConfirmed } = await getSwal().Swal.fire({
     icon: 'question',
     title: i18n.t('Lossless cut not possible'),
-    text: i18n.t('The {{from}} format can only be read by ffmpeg, not written, so cutting without re-encoding is impossible. Export as {{to}} instead, without any quality loss?', { from: from.toUpperCase(), to: to.toUpperCase() }),
+    text: i18n.t('The {{from}} format can only be read by ffmpeg, not written, so cutting without re-encoding is impossible. Export as {{to}} instead? The audio will be re-encoded losslessly (it may take a while).', { from: from.toUpperCase(), to: to.toUpperCase() }),
     showCancelButton: true,
     confirmButtonText: i18n.t('Export as {{to}}', { to: to.toUpperCase() }),
     cancelButtonText: i18n.t('Cancel'),

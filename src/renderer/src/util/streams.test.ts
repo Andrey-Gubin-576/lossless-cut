@@ -267,3 +267,27 @@ test('hasFileEdits', () => {
   expect(hasFileEdits({ metadata: {}, paramsByStream: new Map(), offset: 1.5 })).toBe(true);
   expect(hasFileEdits({ metadata: { title: 'a' }, paramsByStream: new Map() })).toBe(true);
 });
+// FLAC container can only store FLAC audio: any other audio codec (e.g. APE/Tak/Shorten) must be re-encoded losslessly
+const apeStreams: LiteFFprobeStream[] = [
+  { index: 0, codec_type: 'audio', codec_tag: '0x0000', codec_name: 'ape', time_base: '', disposition: makeDisposition() },
+];
+
+test('getMapStreamsArgs, non-FLAC audio re-encoded into FLAC container (APE fallback)', () => {
+  expect(getMapStreamsArgs({
+    allFilesMeta: { [path]: { streams: apeStreams } },
+    copyFileStreams: [{ path, streamIds: [0] }],
+    outFormat: 'flac',
+  })).toStrictEqual([
+    '-map', '0:0', '-c:0', 'flac', '-frame_size:0', '4608',
+  ]);
+});
+
+test('getMapStreamsArgs, non-FLAC audio kept as copy for other containers', () => {
+  expect(getMapStreamsArgs({
+    allFilesMeta: { [path]: { streams: apeStreams } },
+    copyFileStreams: [{ path, streamIds: [0] }],
+    outFormat: 'matroska',
+  })).toStrictEqual([
+    '-map', '0:0', '-c:0', 'copy',
+  ]);
+});

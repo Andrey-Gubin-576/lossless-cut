@@ -190,7 +190,8 @@ function getPerStreamFlags({ stream, outputIndex, outFormat, manuallyCopyDisposi
       // I think DV format only supports PCM_S16LE https://github.com/FFmpeg/FFmpeg/blob/b92028346c35dad837dd1160930435d88bd838b5/libavformat/dvenc.c#L450
       addCodecArgs('pcm_s16le');
       addArgs(`-ar:${outputIndex}`, '48000'); // maybe technically not lossless?
-    } else if (outFormat === 'flac' && needFlac && stream.codec_name === 'flac') { // https://github.com/mifi/lossless-cut/issues/1809
+    } else if (outFormat === 'flac' && (stream.codec_name !== 'flac' || needFlac)) { // https://github.com/mifi/lossless-cut/issues/1809
+      // The FLAC container can only store FLAC audio (e.g. an APE/Tak/Shorten source needs re-encoding), and cut FLAC needs re-encoding too, both lossless
       addCodecArgs('flac'); // lossless because flac is a lossless codec
       addArgs(`-frame_size:${outputIndex}`, flacFrameSize);
     } else {

@@ -750,23 +750,3 @@ export async function downloadMediaUrl(url: string, outPath: string) {
 
 // Don't pass complex objects (execa decorated promise) over the bridge (the process). Instead convert it to a normal promise
 export const runFfmpeg = async (...args: Parameters<typeof runFfmpegProcess>) => runFfmpegProcess(...args);
-
-// Parse the format name column of `ffmpeg -muxers` output (muxer flag 'E' is the 3rd column char)
-export function parseFfmpegMuxers(output: string) {
-  return output.split(/\r?\n/)
-    .filter((line) => line.length > 5 && line[2] === 'E')
-    .map((line) => line.slice(4).trim().split(/\s+/)[0] ?? '')
-    .filter((name) => /^[a-z0-9_]+$/i.test(name));
-}
-
-// Some formats can be read but not written by ffmpeg (e.g. APE has no muxer), which makes a
-// lossless same-container cut impossible. Cache the muxer list, it is static per binary.
-let muxersCache: string[] | undefined;
-export async function listFfmpegMuxers(): Promise<string[]> {
-  if (muxersCache == null) {
-    const { stdout } = await runFfmpeg(['-hide_banner', '-muxers'], undefined, { logCli: false });
-    muxersCache = parseFfmpegMuxers(stdout.toString());
-    logger.info('Available ffmpeg muxers', muxersCache.length);
-  }
-  return muxersCache;
-}
