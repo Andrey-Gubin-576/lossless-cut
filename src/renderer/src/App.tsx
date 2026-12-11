@@ -890,12 +890,13 @@ function App() {
     invariant(fileFormat != null && outputDir != null && filePath != null);
     // With the default template, name labeled segments' files after their labels (e.g. cue sheet tracks)
     const effectiveTemplate = getLabeledSegmentsFileTemplate(template, defaultCutFileTemplate, segmentsToExport);
-    return generateCutFileNamesRaw({ fileDuration, exportCount, currentFileExportCount, segmentsToExport, template: effectiveTemplate, formatTimecode, isCustomFormatSelected, fileFormat: formatOverride ?? fileFormat, sourceFile: { path: filePath, ...mainFileMeta }, outputDir, safeOutputFileName, maxLabelLength, outputFileNameMinZeroPadding });
+    // When the format was overridden programmatically (e.g. FLAC fallback), the extension must follow it too
+    return generateCutFileNamesRaw({ fileDuration, exportCount, currentFileExportCount, segmentsToExport, template: effectiveTemplate, formatTimecode, isCustomFormatSelected: formatOverride != null || isCustomFormatSelected, fileFormat: formatOverride ?? fileFormat, sourceFile: { path: filePath, ...mainFileMeta }, outputDir, safeOutputFileName, maxLabelLength, outputFileNameMinZeroPadding });
   }, [currentFileExportCount, exportCount, fileDuration, fileFormat, filePath, formatTimecode, isCustomFormatSelected, mainFileMeta, maxLabelLength, outputDir, outputFileNameMinZeroPadding, safeOutputFileName, segmentsToExport]);
 
   const generateCutMergedFileNames = useCallback(async (template: string, formatOverride?: string) => {
     invariant(fileFormat != null && outputDir != null && filePath != null);
-    return generateCutMergedFileNamesRaw({ template, isCustomFormatSelected, fileFormat: formatOverride ?? fileFormat, sourceFile: { path: filePath, ...mainFileMeta }, outputDir, safeOutputFileName, maxLabelLength, exportCount, currentFileExportCount, segLabels: segmentsToExport.map((seg) => seg.name ?? '') });
+    return generateCutMergedFileNamesRaw({ template, isCustomFormatSelected: formatOverride != null || isCustomFormatSelected, fileFormat: formatOverride ?? fileFormat, sourceFile: { path: filePath, ...mainFileMeta }, outputDir, safeOutputFileName, maxLabelLength, exportCount, currentFileExportCount, segLabels: segmentsToExport.map((seg) => seg.name ?? '') });
   }, [currentFileExportCount, exportCount, fileFormat, filePath, isCustomFormatSelected, mainFileMeta, maxLabelLength, outputDir, safeOutputFileName, segmentsToExport]);
 
   const generateMergedFileNames = useCallback(async (params: GenerateMergedOutFileNamesParams) => (
