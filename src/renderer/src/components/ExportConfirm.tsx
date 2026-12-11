@@ -113,6 +113,7 @@ function renderGenericNotice(notice: GenericNotice) {
 const rightIconStyle: CSSProperties = { fontSize: '1.2em', verticalAlign: 'middle' };
 
 function ExportConfirm({
+  isAudioOnly,
   areWeCutting,
   segmentsToExport,
   willMerge,
@@ -143,6 +144,7 @@ function ExportConfirm({
   neighbouringKeyFrames,
   findNearestKeyFrameTime,
 } : {
+  isAudioOnly: boolean,
   areWeCutting: boolean,
   segmentsToExport: SegmentToExport[],
   willMerge: boolean,
@@ -471,17 +473,19 @@ function ExportConfirm({
             </td>
           </tr>
 
-          <tr>
-            <td>
-              {t('Write track metadata to output files')}
-            </td>
-            <td>
-              <Switch checked={writeSegmentMetadata} onCheckedChange={() => setWriteSegmentMetadata((v) => !v)} />
-            </td>
-            <td>
-              <HelpIcon onClick={() => showHelpText({ text: t("Write each segment's name as title, artist and track number metadata to the exported file. Works when segments have names, e.g. when imported from a cue sheet.") })} />
-            </td>
-          </tr>
+          {isAudioOnly && (
+            <tr>
+              <td>
+                {t('Write track metadata to output files')}
+              </td>
+              <td>
+                <Switch checked={writeSegmentMetadata} onCheckedChange={() => setWriteSegmentMetadata((v) => !v)} />
+              </td>
+              <td>
+                <HelpIcon onClick={() => showHelpText({ text: t("Write each segment's name as title, artist and track number metadata to the exported file. Works when segments have names, e.g. when imported from a cue sheet.") })} />
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
 
