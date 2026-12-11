@@ -159,6 +159,8 @@ export default function useUserSettingsRoot() {
   useEffect(() => safeSetConfig({ storeProjectInWorkingDir }), [storeProjectInWorkingDir]);
   const [enableOverwriteOutput, setEnableOverwriteOutput] = useState(safeGetConfigInitial('enableOverwriteOutput'));
   useEffect(() => safeSetConfig({ enableOverwriteOutput }), [enableOverwriteOutput]);
+  const [writeSegmentMetadata, setWriteSegmentMetadata] = useState(safeGetConfigInitial('writeSegmentMetadata'));
+  useEffect(() => safeSetConfig({ writeSegmentMetadata }), [writeSegmentMetadata]);
   const [mouseWheelZoomModifierKey, setMouseWheelZoomModifierKey] = useState(safeGetConfigInitial('mouseWheelZoomModifierKey'));
   useEffect(() => safeSetConfig({ mouseWheelZoomModifierKey }), [mouseWheelZoomModifierKey]);
   const [mouseWheelFrameSeekModifierKey, setMouseWheelFrameSeekModifierKey] = useState(safeGetConfigInitial('mouseWheelFrameSeekModifierKey'));
@@ -307,6 +309,8 @@ export default function useUserSettingsRoot() {
     customFfPath,
     storeProjectInWorkingDir,
     enableOverwriteOutput,
+    writeSegmentMetadata,
+    setWriteSegmentMetadata,
     mouseWheelZoomModifierKey,
     mouseWheelFrameSeekModifierKey,
     mouseWheelKeyframeSeekModifierKey,

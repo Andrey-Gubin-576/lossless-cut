@@ -104,6 +104,7 @@ export const configSchema = z.object({
   lastDialogDir: z.string().or(z.undefined()),
   storeProjectInWorkingDir: z.boolean(),
   enableOverwriteOutput: z.boolean(),
+  writeSegmentMetadata: z.boolean(),
   mouseWheelZoomModifierKey: modifierKeySchema,
   mouseWheelFrameSeekModifierKey: modifierKeySchema,
   mouseWheelKeyframeSeekModifierKey: modifierKeySchema,

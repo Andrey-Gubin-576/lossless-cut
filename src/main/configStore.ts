@@ -148,6 +148,7 @@ const defaults: Config = {
   lastDialogDir: undefined,
   storeProjectInWorkingDir: true,
   enableOverwriteOutput: true,
+  writeSegmentMetadata: true,
   mouseWheelZoomModifierKey: 'ctrl',
   mouseWheelFrameSeekModifierKey: 'alt',
   mouseWheelKeyframeSeekModifierKey: 'shift',

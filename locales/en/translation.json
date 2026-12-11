@@ -904,6 +904,8 @@
   "Working dir set": "Working dir set",
   "Working dir unset": "Working dir unset",
   "Working directory": "Working directory",
+  "Write each segment's name as title, artist and track number metadata to the exported file. Works when segments have names, e.g. when imported from a cue sheet.": "Write each segment's name as title, artist and track number metadata to the exported file. Works when segments have names, e.g. when imported from a cue sheet.",
+  "Write track metadata to output files": "Write track metadata to output files",
   "XML files": "XML files",
   "Yes": "Yes",
   "You are in simple mode, meaning some functionality has been simplified or hidden.": "You are in simple mode, meaning some functionality has been simplified or hidden.",

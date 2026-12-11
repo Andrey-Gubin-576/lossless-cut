@@ -1085,6 +1085,8 @@
   "Working dir set": "Рабочая папка установлена",
   "Working dir unset": "Рабочая папка не установлена",
   "Working directory": "Рабочая папка",
+  "Write each segment's name as title, artist and track number metadata to the exported file. Works when segments have names, e.g. when imported from a cue sheet.": "Записывает название сегмента как метаданные (исполнитель, название трека, номер) в каждый экспортируемый файл. Работает, когда у сегментов есть названия, например при импорте из CUE-листа.",
+  "Write track metadata to output files": "Записывать метаданные трека в файлы",
   "XML files": "Файлы XML",
   "Yes": "Да",
   "You are in simple mode, meaning some functionality has been simplified or hidden.": "Вы находитесь в упрощённом режиме. Некоторые функции упрощены или скрыты.",
