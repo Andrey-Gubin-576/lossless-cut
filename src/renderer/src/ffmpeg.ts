@@ -18,10 +18,22 @@ import { parseFfprobeDuration } from '../../common/util';
 
 const { ffmpeg } = window.require('@electron/remote').require('./index.js');
 
-const { renderWaveformPng, mapTimesToSegments, detectSceneChanges, captureFrames, captureFrameToFile, captureFrameToClipboard, getFfCommandLine, runFfmpegConcat, runFfmpegWithProgress, getDuration, abortFfmpegs, runFfmpeg, runFfprobe, getFfmpegPath, setCustomFfPath, checkFfExists } = ffmpeg;
+const { renderWaveformPng, mapTimesToSegments, detectSceneChanges, captureFrames, captureFrameToFile, captureFrameToClipboard, getFfCommandLine, runFfmpegConcat, runFfmpegWithProgress, getDuration, abortFfmpegs, runFfmpeg, runFfprobe, getFfmpegPath, setCustomFfPath, checkFfExists, listFfmpegMuxers } = ffmpeg;
 
 
 export { renderWaveformPng, mapTimesToSegments, detectSceneChanges, captureFrames, captureFrameToFile, captureFrameToClipboard, getFfCommandLine, runFfmpegConcat, runFfmpegWithProgress, getDuration, abortFfmpegs, runFfmpeg, getFfmpegPath, setCustomFfPath };
+
+let muxersCache: string[] | undefined;
+// Whether ffmpeg can write this container format (some formats like APE are read-only)
+export async function hasFfmpegMuxer(format: string) {
+  try {
+    if (muxersCache == null) muxersCache = await listFfmpegMuxers();
+    return muxersCache.includes(format);
+  } catch (err) {
+    console.warn('Failed to list ffmpeg muxers', err);
+    return true; // fail open: never block exports because the check itself failed
+  }
+}
 
 
 export class RefuseOverwriteError extends Error {

@@ -63,6 +63,7 @@ import {
   RefuseOverwriteError, extractSubtitleTrackToSegments,
   mapRecommendedDefaultFormat,
   getFfCommandLine,
+  hasFfmpegMuxer,
 } from './ffmpeg';
 import { shouldCopyStreamByDefault, getAudioStreams, getRealVideoStreams, isAudioDefinitelyNotSupported, willPlayerProperlyHandleVideo, doesPlayerSupportHevcPlayback, getSubtitleStreams, enableVideoTrack, enableAudioTrack, canHtml5PlayerPlayStreams, isMatroska } from './util/streams';
 import { needsHvc1Tag } from './util/metadata';
@@ -91,7 +92,7 @@ import getSwal, { errorToast, showPlaybackFailedMessage } from './swal';
 import { adjustRate } from './util/rate-calculator';
 import { askExtractFramesAsImages } from './dialogs/extractFrames';
 import type { CleanupChoicesType, OpenFileResponse } from './dialogs';
-import { askForOutDir, askForImportChapters, askForFileOpenAction, showDiskFull, showExportFailedDialog, showConcatFailedDialog, openYouTubeChaptersDialog, showRefuseToOverwrite, showOpenDialog, showMuxNotSupported, promptDownloadMediaUrl, showOutputNotWritable, deleteFiles, mustDisallowVob, toastError } from './dialogs';
+import { askForOutDir, askForImportChapters, askForFileOpenAction, askLosslessFallbackFormat, showUnmuxableFormatError, showDiskFull, showExportFailedDialog, showConcatFailedDialog, openYouTubeChaptersDialog, showRefuseToOverwrite, showOpenDialog, showMuxNotSupported, promptDownloadMediaUrl, showOutputNotWritable, deleteFiles, mustDisallowVob, toastError } from './dialogs';
 import { openSendReportDialog } from './reporting';
 import { sortSegments, convertSegmentsToChaptersWithGaps, hasAnySegmentOverlap, isDurationValid, getPlaybackAction, getSegmentTags, filterNonMarkers, isInitialSegment } from './segments';
 import type { GenerateMergedOutFileNamesParams, GeneratedOutFileNames } from './util/outputNameTemplate';
@@ -885,14 +886,14 @@ function App() {
     if (sendErrorReport) openSendConcatReportDialogWithState(err, reportState);
   }, [fileFormat, openSendConcatReportDialogWithState]);
 
-  const generateCutFileNames = useCallback(async (template: string) => {
+  const generateCutFileNames = useCallback(async (template: string, formatOverride?: string) => {
     invariant(fileFormat != null && outputDir != null && filePath != null);
-    return generateCutFileNamesRaw({ fileDuration, exportCount, currentFileExportCount, segmentsToExport, template, formatTimecode, isCustomFormatSelected, fileFormat, sourceFile: { path: filePath, ...mainFileMeta }, outputDir, safeOutputFileName, maxLabelLength, outputFileNameMinZeroPadding });
+    return generateCutFileNamesRaw({ fileDuration, exportCount, currentFileExportCount, segmentsToExport, template, formatTimecode, isCustomFormatSelected, fileFormat: formatOverride ?? fileFormat, sourceFile: { path: filePath, ...mainFileMeta }, outputDir, safeOutputFileName, maxLabelLength, outputFileNameMinZeroPadding });
   }, [currentFileExportCount, exportCount, fileDuration, fileFormat, filePath, formatTimecode, isCustomFormatSelected, mainFileMeta, maxLabelLength, outputDir, outputFileNameMinZeroPadding, safeOutputFileName, segmentsToExport]);
 
-  const generateCutMergedFileNames = useCallback(async (template: string) => {
+  const generateCutMergedFileNames = useCallback(async (template: string, formatOverride?: string) => {
     invariant(fileFormat != null && outputDir != null && filePath != null);
-    return generateCutMergedFileNamesRaw({ template, isCustomFormatSelected, fileFormat, sourceFile: { path: filePath, ...mainFileMeta }, outputDir, safeOutputFileName, maxLabelLength, exportCount, currentFileExportCount, segLabels: segmentsToExport.map((seg) => seg.name ?? '') });
+    return generateCutMergedFileNamesRaw({ template, isCustomFormatSelected, fileFormat: formatOverride ?? fileFormat, sourceFile: { path: filePath, ...mainFileMeta }, outputDir, safeOutputFileName, maxLabelLength, exportCount, currentFileExportCount, segLabels: segmentsToExport.map((seg) => seg.name ?? '') });
   }, [currentFileExportCount, exportCount, fileFormat, filePath, isCustomFormatSelected, mainFileMeta, maxLabelLength, outputDir, safeOutputFileName, segmentsToExport]);
 
   const generateMergedFileNames = useCallback(async (params: GenerateMergedOutFileNamesParams) => (
@@ -1072,6 +1073,24 @@ function App() {
       return;
     }
 
+    // Some source formats (e.g. APE) have no ffmpeg muxer, so a lossless same-container cut is
+    // impossible. For audio-only files, offer a lossless transcode to FLAC instead; otherwise
+    // explain and abort with a clear message instead of a cryptic ffmpeg error later.
+    invariant(fileFormat != null);
+    let outFormat = fileFormat;
+    if (!(await hasFfmpegMuxer(fileFormat))) {
+      const isAudioOnly = mainStreams.length > 0 && mainStreams.every((stream) => stream.codec_type === 'audio');
+      if (isAudioOnly && ['ape', 'tak', 'shn', 'mac'].includes(fileFormat)) {
+        const fallback = 'flac';
+        const confirmed = await askLosslessFallbackFormat({ from: fileFormat, to: fallback });
+        if (!confirmed) return;
+        outFormat = fallback;
+      } else {
+        await showUnmuxableFormatError(fileFormat);
+        return;
+      }
+    }
+
     setStreamsSelectorShown(false);
     setExportConfirmOpen(false);
 
@@ -1100,10 +1119,10 @@ function App() {
       // When deleting merged segments, use the default template so that we e.g. don't risk creating a folder structure
       // https://github.com/mifi/lossless-cut/issues/2637
       if (willMerge && autoDeleteMergedSegments) {
-        const generated = await generateCutFileNames(defaultCutFileTemplate);
+        const generated = await generateCutFileNames(defaultCutFileTemplate, outFormat);
         cutFileNames = generated.fileNames;
       } else {
-        const generated = await generateCutFileNames(cutFileTemplateOrDefault);
+        const generated = await generateCutFileNames(cutFileTemplateOrDefault, outFormat);
         cutFileNames = generated.fileNames;
         if (generated.problems.error != null) {
           console.warn('Output segments file name invalid, using default instead', generated.fileNames);
@@ -1116,7 +1135,7 @@ function App() {
       const outFiles = await cutMultiple({
         outputDir,
         customOutDir,
-        outFormat: fileFormat,
+        outFormat,
         fileDuration,
         rotation: isRotationSet ? effectiveRotation : undefined,
         copyFileStreams,
@@ -1148,7 +1167,7 @@ function App() {
 
         const chapterNames = segmentsToChapters && !invertCutSegments ? segmentsToExport.map((s) => s.name) : undefined;
 
-        const { fileNames, problems } = await generateCutMergedFileNames(cutMergedFileTemplateOrDefault);
+        const { fileNames, problems } = await generateCutMergedFileNames(cutMergedFileTemplateOrDefault, outFormat);
         if (problems.error != null) {
           console.warn('Merged file name invalid, using default instead', fileNames[0]);
           warnings.add(problems.error);
@@ -1161,7 +1180,7 @@ function App() {
 
         await concatCutSegments({
           customOutDir,
-          outFormat: fileFormat,
+          outFormat,
           segmentPaths: outFiles.map((f) => f.path),
           ffmpegExperimental,
           preserveMovData,

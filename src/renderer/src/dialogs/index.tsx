@@ -184,6 +184,26 @@ export async function showRefuseToOverwrite() {
   });
 }
 
+export async function askLosslessFallbackFormat({ from, to }: { from: string, to: string }) {
+  const { isConfirmed } = await getSwal().Swal.fire({
+    icon: 'question',
+    title: i18n.t('Lossless cut not possible'),
+    text: i18n.t('The {{from}} format can only be read by ffmpeg, not written, so cutting without re-encoding is impossible. Export as {{to}} instead, without any quality loss?', { from: from.toUpperCase(), to: to.toUpperCase() }),
+    showCancelButton: true,
+    confirmButtonText: i18n.t('Export as {{to}}', { to: to.toUpperCase() }),
+    cancelButtonText: i18n.t('Cancel'),
+  });
+  return isConfirmed;
+}
+
+export async function showUnmuxableFormatError(format: string) {
+  await getSwal().Swal.fire({
+    icon: 'error',
+    title: i18n.t('Cannot export in this format'),
+    text: i18n.t('The {{format}} format is read-only in ffmpeg (no muxer), so it cannot be used for export. Choose a different output format in the format dropdown instead.', { format: format.toUpperCase() }),
+  });
+}
+
 export async function askForImportChapters() {
   const { isConfirmed } = await getSwal().Swal.fire({
     icon: 'question',
