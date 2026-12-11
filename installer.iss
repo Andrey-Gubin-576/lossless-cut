@@ -1,6 +1,6 @@
 ; LosslessCut custom installer (Inno Setup 6)
 #define MyAppName "LosslessCut"
-#define MyAppVersion "3.70.13"
+#define MyAppVersion "3.70.14"
 #define MyAppExeName "LosslessCut.exe"
 
 [Setup]
@@ -14,7 +14,7 @@ UninstallDisplayName={#MyAppName} {#MyAppVersion}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 SetupIconFile=icon-build\app.ico
 OutputDir=installer
-OutputBaseFilename=LosslessCut-Setup-3.70.13
+OutputBaseFilename=LosslessCut-Setup-3.70.14
 Compression=lzma2/max
 SolidCompression=no
 WizardStyle=modern

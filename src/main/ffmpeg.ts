@@ -218,6 +218,7 @@ export async function renderWaveformPng({ filePath, start, duration, resample, c
   streamIndex: number,
   timeout?: number,
 }): Promise<Waveform> {
+  const attempt = async (attemptResample: number | undefined): Promise<Waveform> => {
   const args1 = [
     '-hide_banner',
     '-i', filePath,
@@ -225,13 +226,13 @@ export async function renderWaveformPng({ filePath, start, duration, resample, c
     '-map', `0:${streamIndex}`,
     ...(start != null ? ['-ss', String(start)] : []),
     ...(duration != null ? ['-t', String(duration)] : []),
-    ...(resample != null ? [
+    ...(attemptResample != null ? [
       // the operation is faster if we resample
       // the higher the resample rate, the faster the resample
       // but the slower the showwavespic operation will be...
       // https://github.com/mifi/lossless-cut/issues/260#issuecomment-605603456
       '-c:a', 'pcm_s32le',
-      '-ar', String(resample),
+      '-ar', String(attemptResample),
     ] : [
       '-c', 'copy',
       // we seek after the input, so keep leading non-keyframe packets, or else the waveform is shifted
@@ -271,6 +272,19 @@ export async function renderWaveformPng({ filePath, start, duration, resample, c
   } catch (err) {
     ps1?.kill();
     ps2?.kill();
+    throw err;
+  }
+  };
+
+  try {
+    return await attempt(resample);
+  } catch (err) {
+    // Some audio codecs cannot be stream-copied into Matroska (e.g. APE is "not currently supported in
+    // container"), which made waveform chunks fail. Retry with decoding to PCM instead.
+    if (resample == null) {
+      logger.warn('Waveform stream copy failed, retrying with decoding instead', err);
+      return attempt(10000);
+    }
     throw err;
   }
 }
