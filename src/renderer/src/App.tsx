@@ -91,7 +91,7 @@ import getSwal, { errorToast, showPlaybackFailedMessage } from './swal';
 import { adjustRate } from './util/rate-calculator';
 import { askExtractFramesAsImages } from './dialogs/extractFrames';
 import type { CleanupChoicesType, OpenFileResponse } from './dialogs';
-import { askForOutDir, askForImportChapters, askForFileOpenAction, askLosslessFallbackFormat, showUnmuxableFormatError, showDiskFull, showExportFailedDialog, showConcatFailedDialog, openYouTubeChaptersDialog, showRefuseToOverwrite, showOpenDialog, showMuxNotSupported, promptDownloadMediaUrl, showOutputNotWritable, deleteFiles, mustDisallowVob, toastError } from './dialogs';
+import { askForOutDir, askForImportChapters, askForFileOpenAction, askLosslessFallbackFormat, showUnmuxableFormatError, showDiskFull, showExportFailedDialog, showConcatFailedDialog, openYouTubeChaptersDialog, showRefuseToOverwrite, showOpenDialog, showMuxNotSupported, promptDownloadMediaUrl, showOutputNotWritable, deleteFiles, mustDisallowVob, toastError, openDvdDialog } from './dialogs';
 import { openSendReportDialog } from './reporting';
 import { sortSegments, convertSegmentsToChaptersWithGaps, hasAnySegmentOverlap, isDurationValid, getPlaybackAction, getSegmentTags, filterNonMarkers, isInitialSegment } from './segments';
 import type { GenerateMergedOutFileNamesParams, GeneratedOutFileNames } from './util/outputNameTemplate';
@@ -2386,6 +2386,13 @@ function App() {
       if (edl.length > 0) loadCutSegments({ segments: edl, append: true, clampDuration: fileDuration });
     }, i18n.t('Failed to import project file'));
   }, [checkFileOpened, customOutDir, detectedFps, fileDuration, filePath, loadCutSegments, withErrorHandling]);
+
+  // Gubin edition: File → Open DVD folder... (menu.ts sends 'openDvdDialog')
+  useEffect(() => {
+    const fn = () => openDvdDialog().catch((err) => handleError({ err }));
+    ipcRenderer.on('openDvdDialog', fn);
+    return () => { ipcRenderer.off('openDvdDialog', fn); };
+  }, [handleError]);
 
   useEffect(() => {
     const openFiles = async (filePaths: string[]) => userOpenFiles(filePaths.map((p) => resolvePathIfNeeded(p)));

@@ -43,6 +43,12 @@ export default ({ app, mainWindow, newVersion, isStoreBuild, openExternal, check
           },
         },
         {
+          label: esc(t('Open DVD folder...')),
+          async click() {
+            mainWindow.webContents.send('openDvdDialog');
+          },
+        },
+        {
           label: esc(t('Open URL')),
           async click() {
             mainWindow.webContents.send('promptDownloadMediaUrl');
