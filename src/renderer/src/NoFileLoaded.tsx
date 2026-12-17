@@ -26,6 +26,12 @@ function Keys({ keys }: { keys: string | undefined }) {
   ));
 }
 
+// Gubin edition: self-contained child so <Trans i18nKey="noFileLoadedSetCutpointsHint"> can interpolate it
+// via <8></8> without losing the dynamic modifier text (a raw <span> child would be stripped by react-i18next).
+function MouseModifierHint({ modifier }: { modifier: string }) {
+  return <span><kbd style={{ marginRight: '.1em' }}>{modifier}</kbd></span>;
+}
+
 const dropzoneStyle: MotionStyle = {
   position: 'absolute',
   left: 0,
@@ -72,7 +78,7 @@ function NoFileLoaded({ currentCutSeg, onClick, keyBindingByAction }: {
       </div>
 
       <div style={{ fontSize: '1.3em', color: 'var(--gray-11)' }}>
-        <Trans><SetCutpointButton currentCutSeg={currentCutSegOrDefault} side="start" style={{ verticalAlign: 'middle' }} /> <SetCutpointButton currentCutSeg={currentCutSegOrDefault} side="end" style={{ verticalAlign: 'middle' }} />, <Keys keys={keyBindingByAction['setCutStart']?.keys} /> <Keys keys={keyBindingByAction['setCutEnd']?.keys} /> or <span><kbd style={{ marginRight: '.1em' }}>{getModifier(segmentMouseModifierKey)}</kbd></span>+<FaMouse style={{ marginRight: '.1em', verticalAlign: 'middle' }} /> to set cutpoints</Trans>
+        <Trans i18nKey="noFileLoadedSetCutpointsHint"><SetCutpointButton currentCutSeg={currentCutSegOrDefault} side="start" style={{ verticalAlign: 'middle' }} /> <SetCutpointButton currentCutSeg={currentCutSegOrDefault} side="end" style={{ verticalAlign: 'middle' }} />, <Keys keys={keyBindingByAction['setCutStart']?.keys} /> <Keys keys={keyBindingByAction['setCutEnd']?.keys} /> or <MouseModifierHint modifier={getModifier(segmentMouseModifierKey)} />+<FaMouse style={{ marginRight: '.1em', verticalAlign: 'middle' }} /> to set cutpoints</Trans>
       </div>
 
       <div style={{ fontSize: '1.3em', color: 'var(--gray-11)' }} role="button" onClick={(e) => e.stopPropagation()}>

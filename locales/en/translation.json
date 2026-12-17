@@ -948,6 +948,7 @@
   "deleted": "deleted",
   "empty": "empty",
   "kbit/s": "kbit/s",
+  "noFileLoadedSetCutpointsHint": "<0></0> <2></2>, <4></4> <6></6> or <8></8>+<10></10> to set cutpoints",
   "subtitle": "subtitle",
   "thumbnail": "thumbnail",
   "video": "video",
