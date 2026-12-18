@@ -1,5 +1,4 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { useState } from 'react';
 import i18n from 'i18next';
 import { Trans } from 'react-i18next';
 import invariant from 'tiny-invariant';
@@ -8,12 +7,10 @@ import ky from 'ky';
 import pMap from 'p-map';
 
 import { formatDuration } from '../util/duration';
-import { basename, dirname, join } from '../util/path';
-import { chapterSectorRanges } from '../../../common/dvd';
-import type { DvdPgcInfo, DvdScanResult, ExtractProgress, ExtractJob } from '../../../common/dvd';
+import { dirname } from '../util/path';
 import { parseRatio } from '../../../common/util';
 import { parseYouTube } from '../edlFormats';
-import { appPath, isMasBuild, isStoreBuild, isWindows, isWindowsStoreBuild, showItemInFolder, testFailFsOperation, trashFile, unlinkWithRetry } from '../util';
+import { appPath, isMasBuild, isStoreBuild, isWindows, isWindowsStoreBuild, testFailFsOperation, trashFile, unlinkWithRetry } from '../util';
 import type { ParseTimecode } from '../types';
 import type { FindKeyframeMode } from '../ffmpeg';
 import { dangerColor, primaryColor, warningColor } from '../colors';
@@ -674,165 +671,4 @@ export function mustDisallowVob() {
     return true;
   }
   return false;
-}
-
-
-// DVD-Video: scan a VIDEO_TS folder, pick chapters from the IFO data and cut them without
-// re-encoding by copying the original VOB sectors (see src/common/dvd.ts and src/main/dvd.ts).
-
-const pad2 = (n: number) => String(n).padStart(2, '0');
-const dvdFormatTime = (ms: number) => formatDuration({ seconds: ms / 1000, showFraction: false });
-
-function DvdChapterPicker({ scan, onPgcChange }: {
-  scan: DvdScanResult,
-  onPgcChange: (pgc: DvdPgcInfo, vobPaths: string[]) => void,
-}) {
-  const [pgcKey, setPgcKey] = useState('0:0');
-
-  const titleSets = scan.titleSets;
-  const pgc = titleSets[Number(pgcKey.split(':')[0])]!.pgcs[Number(pgcKey.split(':')[1])]!;
-
-  const selectPgc = (key: string) => {
-    setPgcKey(key);
-    const [tsIdx, pgcIdx] = key.split(':').map(Number);
-    const ts = titleSets[tsIdx!]!;
-    onPgcChange(ts.pgcs[pgcIdx!]!, ts.vobPaths);
-  };
-
-  const setAll = (checked: boolean) => {
-    document.querySelectorAll<HTMLInputElement>('input.dvd-chapter-check').forEach((el) => { el.checked = checked; });
-  };
-
-  return (
-    <div style={{ textAlign: 'left' }}>
-      {titleSets.length > 1 || titleSets[0]!.pgcs.length > 1 ? (
-        <select id="dvd-pgc" value={pgcKey} onChange={(e) => selectPgc(e.target.value)} style={{ width: '100%', marginBottom: 12 }}>
-          {titleSets.flatMap((ts, tsIdx) => ts.pgcs.map((p, pgcIdx) => (
-            <option key={`${tsIdx}:${pgcIdx}`} value={`${tsIdx}:${pgcIdx}`}>
-              {`VTS ${pad2(ts.vtsNum)} — PGC ${p.index} — ${i18n.t('Chapters')}: ${p.chapters.length}, ${dvdFormatTime(p.durationMs)}`}
-            </option>
-          )))}
-        </select>
-      ) : null}
-
-      <div style={{ marginBottom: 6 }}>
-        <button type="button" onClick={() => setAll(true)} style={{ marginRight: 6 }}>{i18n.t('Select All')}</button>
-        <button type="button" onClick={() => setAll(false)}>{i18n.t('Select none')}</button>
-      </div>
-
-      <div style={{ maxHeight: 300, overflowY: 'auto', border: '1px solid #8884', borderRadius: 4 }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-          <tbody>
-            {pgc.chapters.map((ch) => (
-              <tr key={ch.index} style={{ borderBottom: '1px solid #8883' }}>
-                <td style={{ padding: '4px 8px' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <input type="checkbox" className="dvd-chapter-check" value={ch.index} defaultChecked />
-                    <span>{`${i18n.t('Chapter')} ${pad2(ch.index)}`}</span>
-                  </label>
-                </td>
-                <td style={{ padding: '4px 8px', whiteSpace: 'nowrap' }}>{dvdFormatTime(ch.startMs)}</td>
-                <td style={{ padding: '4px 8px', whiteSpace: 'nowrap', color: '#888' }}>{dvdFormatTime(ch.durationMs)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {pgc.multiAngle && (
-        <p style={{ color: warningColor, fontSize: 12, marginTop: 8 }}>{i18n.t('This title contains multiple angles; the extracted file will contain all angles')}</p>
-      )}
-
-      <div style={{ marginTop: 12 }}>
-        <label style={{ display: 'block' }}>
-          <input type="radio" name="dvd-mode" value="each" defaultChecked />
-          {` ${i18n.t('Extract each selected chapter as a separate VOB file')}`}
-        </label>
-        <label style={{ display: 'block' }}>
-          <input type="radio" name="dvd-mode" value="one" />
-          {` ${i18n.t('Extract selected chapters as one VOB file')}`}
-        </label>
-      </div>
-    </div>
-  );
-}
-
-export async function openDvdDialog() {
-  if (mustDisallowVob()) return;
-
-  const { canceled, filePaths } = await showOpenDialog({ properties: ['openDirectory'], title: i18n.t('Open DVD folder...') });
-  if (canceled || filePaths.length === 0) return;
-
-  const scan = await mainApi.scanDvdFolder(filePaths[0]!);
-  if (scan.titleSets.length === 0) {
-    getSwal().Swal.fire({ icon: 'error', title: i18n.t('No DVD structure found'), text: i18n.t('The selected folder must contain a VIDEO_TS folder with .IFO files') });
-    return;
-  }
-
-  let currentPgc = scan.titleSets[0]!.pgcs[0]!;
-  let currentVobPaths = scan.titleSets[0]!.vobPaths;
-
-  const { value } = await getSwal().ReactSwal.fire({
-    showCloseButton: true,
-    showCancelButton: true,
-    confirmButtonText: i18n.t('Extract chapters'),
-    cancelButtonText: i18n.t('Cancel'),
-    title: i18n.t('DVD chapters'),
-    html: <DvdChapterPicker scan={scan} onPgcChange={(pgc, vobPaths) => { currentPgc = pgc; currentVobPaths = vobPaths; }} />,
-    focusConfirm: false,
-    preConfirm: () => {
-      const chapters = Array.from(document.querySelectorAll<HTMLInputElement>('input.dvd-chapter-check:checked')).map((el) => Number(el.value)).sort((a, b) => a - b);
-      if (chapters.length === 0) {
-        getSwal().Swal.showValidationMessage(i18n.t('Select at least one chapter'));
-        return false;
-      }
-      const mode = document.querySelector<HTMLInputElement>('input[name=dvd-mode]:checked')!.value as 'each' | 'one';
-      return { chapters, mode };
-    },
-  });
-  if (value == null || value === false) return;
-  const { chapters, mode } = value as { chapters: number[], mode: 'each' | 'one' };
-
-  const { canceled: outCanceled, filePaths: outPaths } = await showOpenDialog({ properties: ['openDirectory', 'createDirectory'], defaultPath: scan.dvdDir, title: i18n.t('Choose output folder') });
-  if (outCanceled || outPaths.length === 0) return;
-  const outDir = outPaths[0]!;
-
-  const jobs: ExtractJob[] = mode === 'each'
-    ? chapters.map((ch) => ({ outPath: join(outDir, `${scan.baseName}_глава_${pad2(ch)}.VOB`), ranges: chapterSectorRanges(currentPgc, ch) }))
-    : [{ outPath: join(outDir, `${scan.baseName}_главы_${pad2(chapters[0]!)}-${pad2(chapters[chapters.length - 1]!)}.VOB`), ranges: chapters.flatMap((ch) => chapterSectorRanges(currentPgc, ch)) }];
-
-  const { ipcRenderer } = window.require('electron');
-  const progressHandler = (_e: unknown, p: ExtractProgress) => {
-    const el = document.getElementById('dvd-extract-progress');
-    if (el != null) el.textContent = `${p.percent}%${p.totalJobs > 1 ? ` — ${i18n.t('Chapter')} ${p.currentJob}/${p.totalJobs}` : ''}`;
-  };
-  ipcRenderer.on('dvdExtractProgress', progressHandler);
-
-  const Swal = getSwal().Swal;
-  Swal.fire({ title: i18n.t('Extracting chapters...'), html: '<div id="dvd-extract-progress">0%</div>', allowOutsideClick: false, showConfirmButton: false, didOpen: () => { Swal.showLoading(); } });
-
-  try {
-    await mainApi.extractDvdChapters({ vobPaths: currentVobPaths, jobs });
-    Swal.close();
-
-    const list = (
-      <ul style={{ textAlign: 'left', paddingLeft: '1em' }}>
-        {jobs.map((job) => <li key={job.outPath} style={{ wordBreak: 'break-all' }}>{basename(job.outPath)}</li>)}
-      </ul>
-    );
-    const { isConfirmed } = await getSwal().ReactSwal.fire({
-      icon: 'success',
-      title: i18n.t('Chapters extracted'),
-      html: list,
-      showCancelButton: true,
-      confirmButtonText: i18n.t('Show in folder'),
-      cancelButtonText: i18n.t('Close'),
-    });
-    if (isConfirmed) showItemInFolder(jobs[0]!.outPath);
-  } catch (err) {
-    Swal.close();
-    throw err;
-  } finally {
-    ipcRenderer.off('dvdExtractProgress', progressHandler);
-  }
 }

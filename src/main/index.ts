@@ -12,6 +12,7 @@ import yargsParser from 'yargs-parser';
 import JSON5 from 'json5';
 import remote from '@electron/remote/main/index.js';
 import { readFile, stat } from 'node:fs/promises';
+import { unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert';
@@ -39,8 +40,6 @@ import { checkNewVersion, fetchLatestRelease } from './updateChecker.js';
 import { getReleaseUrl } from '../common/constants.js';
 import { readCueChapters, resolveCueAudioPath } from './cueSheet.js';
 import { scanDvdFolder } from './dvdIfo.js';
-import type { ExtractJob } from '../common/dvd.js';
-import { extractDvdJobs } from './dvd.js';
 import * as i18nCommon from './i18nCommon.js';
 import './i18n.js';
 import type { ApiActionRequest, Config } from '../common/types.js';
@@ -120,6 +119,15 @@ const appEventEmitter = mitt<{ appEvent: AppEvent }>();
 
 ipcMain.on('appEvent', (_e, appEvent: AppEvent) => {
   appEventEmitter.emit('appEvent', appEvent);
+});
+
+// Gubin edition: temp VOBs created when opening multi-part DVD titles are removed on quit
+const dvdTempFiles = new Set<string>();
+ipcMain.on('dvdTempFile', (_e, path: string) => { dvdTempFiles.add(path); });
+app.on('will-quit', () => {
+  for (const path of dvdTempFiles) {
+    try { unlinkSync(path); } catch { /* already gone */ }
+  }
 });
 
 async function onAwaitAppEvent(awaitEventName: string, signal: AbortSignal) {
@@ -683,17 +691,6 @@ const remoteApi = {
   readCueChapters,
   resolveCueAudioPath,
   scanDvdFolder,
-  extractDvdChapters: async ({ vobPaths, jobs }: { vobPaths: string[], jobs: ExtractJob[] }) => {
-    await extractDvdJobs({
-      vobPaths,
-      jobs,
-      onProgress: (p) => {
-        mainWindow?.webContents.send('dvdExtractProgress', p);
-        mainWindow?.setProgressBar(p.percent / 100);
-      },
-    });
-    mainWindow?.setProgressBar(-1);
-  },
 };
 
 export type RemoteApi = typeof remoteApi;

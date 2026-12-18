@@ -137,6 +137,18 @@ export function parseVtsIfo(data: Uint8Array): DvdPgcInfo[] {
 }
 
 // Sectors of the "VOBS" (the VTS_XX_1..N.VOB set) are relative to the start of the set
+// The "main feature" is the longest program chain across all title sets (concert discs
+// usually have exactly one real title; menu-like PGCs are already skipped by the parser).
+export function findLongestPgc(scan: DvdScanResult): { titleSet: DvdTitleSetInfo, pgc: DvdPgcInfo } | undefined {
+  let best: { titleSet: DvdTitleSetInfo, pgc: DvdPgcInfo } | undefined;
+  for (const titleSet of scan.titleSets) {
+    for (const pgc of titleSet.pgcs) {
+      if (best == null || pgc.durationMs > best.pgc.durationMs) best = { titleSet, pgc };
+    }
+  }
+  return best;
+}
+
 export function chapterSectorRanges(pgc: DvdPgcInfo, chapterIndex: number): SectorRange[] {
   const chapter = pgc.chapters[chapterIndex - 1];
   if (chapter == null) throw new Error(`Chapter ${chapterIndex} not found`);

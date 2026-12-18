@@ -91,7 +91,7 @@ import getSwal, { errorToast, showPlaybackFailedMessage } from './swal';
 import { adjustRate } from './util/rate-calculator';
 import { askExtractFramesAsImages } from './dialogs/extractFrames';
 import type { CleanupChoicesType, OpenFileResponse } from './dialogs';
-import { askForOutDir, askForImportChapters, askForFileOpenAction, askLosslessFallbackFormat, showUnmuxableFormatError, showDiskFull, showExportFailedDialog, showConcatFailedDialog, openYouTubeChaptersDialog, showRefuseToOverwrite, showOpenDialog, showMuxNotSupported, promptDownloadMediaUrl, showOutputNotWritable, deleteFiles, mustDisallowVob, toastError, openDvdDialog } from './dialogs';
+import { askForOutDir, askForImportChapters, askForFileOpenAction, askLosslessFallbackFormat, showUnmuxableFormatError, showDiskFull, showExportFailedDialog, showConcatFailedDialog, openYouTubeChaptersDialog, showRefuseToOverwrite, showOpenDialog, showMuxNotSupported, promptDownloadMediaUrl, showOutputNotWritable, deleteFiles, mustDisallowVob, toastError } from './dialogs';
 import { openSendReportDialog } from './reporting';
 import { sortSegments, convertSegmentsToChaptersWithGaps, hasAnySegmentOverlap, isDurationValid, getPlaybackAction, getSegmentTags, filterNonMarkers, isInitialSegment } from './segments';
 import type { GenerateMergedOutFileNamesParams, GeneratedOutFileNames } from './util/outputNameTemplate';
@@ -106,6 +106,8 @@ import type { CaptureFormat, KeyboardAction, ApiActionRequest } from '../../comm
 import { openFilesActionArgsSchema } from '../../common/types.js';
 import type { FFprobeChapter, FFprobeStream } from '../../common/ffprobe.js';
 import { parseFfprobeDuration } from '../../common/util.js';
+import { findLongestPgc } from '../../common/dvd.js';
+import type { DvdScanResult } from '../../common/dvd.js';
 
 import useLoading from './hooks/useLoading';
 import useVideo from './hooks/useVideo';
@@ -2387,12 +2389,104 @@ function App() {
     }, i18n.t('Failed to import project file'));
   }, [checkFileOpened, customOutDir, detectedFps, fileDuration, filePath, loadCutSegments, withErrorHandling]);
 
-  // Gubin edition: File → Open DVD folder... (menu.ts sends 'openDvdDialog')
+  // Gubin edition: File → Open DVD folder... loads the disc like a regular video: the longest
+  // title (IFO PGC) is opened via the standard loadMedia pipeline (when the title is split into
+  // 1 GB VOB parts, they are physically merged into one temp VOB first), and the IFO chapters
+  // are then offered with the standard "import chapters as cut-segments" prompt.
   useEffect(() => {
-    const fn = () => openDvdDialog().catch((err) => handleError({ err }));
+    const { open } = window.require('node:fs/promises');
+    const { app } = window.require('@electron/remote');
+    const { ipcRenderer } = window.require('electron');
+
+    const openDvdFolder = async () => {
+      if (mustDisallowVob()) return;
+      const { canceled, filePaths } = await showOpenDialog({ properties: ['openDirectory'], title: i18n.t('Open DVD folder...') });
+      if (canceled || filePaths.length === 0) return;
+
+      setWorking({ text: i18n.t('Scanning DVD...') });
+      let feature: ReturnType<typeof findLongestPgc>;
+      try {
+        const scan: DvdScanResult = await mainApi.scanDvdFolder(filePaths[0]!);
+        feature = findLongestPgc(scan);
+        if (feature == null) {
+          errorToast(`${i18n.t('No DVD structure found')}: ${i18n.t('The selected folder must contain a VIDEO_TS folder with .IFO files')}`);
+          return;
+        }
+      } finally {
+        setWorking(undefined);
+      }
+
+      const { titleSet, pgc } = feature;
+
+      let inputPath: string;
+      if (titleSet.vobPaths.length === 1) {
+        inputPath = titleSet.vobPaths[0]!;
+      } else {
+        // DVD-Video VOBs are split into 1 GB parts; merge them into a single temp VOB so the
+        // standard pipeline (probe, playback, stream copy) sees one continuous video.
+        setWorking({ text: i18n.t('Merging VOB parts...') });
+        const sizes = await Promise.all(titleSet.vobPaths.map(async (p) => {
+          const fh = await open(p, 'r');
+          try { return (await fh.stat()).size; } finally { await fh.close(); }
+        }));
+        const total = sizes.reduce((a, b) => a + b, 0);
+        const mergedPath = pathJoin(app.getPath('temp'), `LosslessCut-DVD-${Date.now()}.VOB`);
+        ipcRenderer.send('dvdTempFile', mergedPath); // deleted by the main process on quit
+        const out = await open(mergedPath, 'w');
+        let copied = 0;
+        try {
+          const buf = Buffer.alloc(8 << 20);
+          for (const part of titleSet.vobPaths) {
+            const fh = await open(part, 'r');
+            try {
+              const size = (await fh.stat()).size;
+              let pos = 0;
+              while (pos < size) {
+                // eslint-disable-next-line no-await-in-loop
+                const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, size - pos), pos);
+                // eslint-disable-next-line no-await-in-loop
+                await out.write(buf.subarray(0, bytesRead));
+                pos += bytesRead;
+                copied += bytesRead;
+                setWorking({ text: `${i18n.t('Merging VOB parts...')} ${Math.min(100, Math.round((copied / total) * 100))}%` });
+              }
+            } finally {
+              await fh.close();
+            }
+          }
+        } finally {
+          await out.close();
+        }
+        inputPath = mergedPath;
+      }
+
+      try {
+        await loadMedia({ filePath: inputPath });
+
+        // Offer the IFO chapters exactly like embedded chapters of a regular file (same prompt, same segments).
+        const chapters: FFprobeChapter[] = pgc.chapters.map((ch, i) => ({
+          id: i + 1,
+          time_base: '1/1000',
+          start: ch.startMs,
+          start_time: String(ch.startMs / 1000),
+          end: ch.startMs + ch.durationMs,
+          end_time: String((ch.startMs + ch.durationMs) / 1000),
+          tags: { title: `${i18n.t('Chapter')} ${String(i + 1).padStart(2, '0')}` },
+        }));
+        const edl = tryMapChaptersToEdl(chapters);
+        if (edl.length > 0 && (enableImportChapters === 'always' || (enableImportChapters === 'ask' && (await askForImportChapters())))) {
+          console.log('Convert DVD chapters to segments', edl);
+          loadCutSegments({ segments: edl, append: false });
+        }
+      } finally {
+        setWorking(undefined);
+      }
+    };
+
+    const fn = () => openDvdFolder().catch((err) => handleError({ err }));
     ipcRenderer.on('openDvdDialog', fn);
     return () => { ipcRenderer.off('openDvdDialog', fn); };
-  }, [handleError]);
+  }, [handleError, loadMedia, loadCutSegments, enableImportChapters, setWorking]);
 
   useEffect(() => {
     const openFiles = async (filePaths: string[]) => userOpenFiles(filePaths.map((p) => resolvePathIfNeeded(p)));

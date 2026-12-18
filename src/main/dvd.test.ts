@@ -136,31 +136,24 @@ describe('dvdIfo', () => {
   });
 });
 
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll } from 'vitest';
+import { findLongestPgc } from '../common/dvd.js';
 
-import { extractDvdJobs } from './dvd.js';
+describe('findLongestPgc', () => {
+  const mkPgc = (index: number, durationMs: number) => ({ index, chapters: [], cells: [], durationMs, multiAngle: false });
+  const mkTs = (vtsNum: number, pgcs: ReturnType<typeof mkPgc>[]) => ({ vtsNum, ifoPath: `/d/VTS_${String(vtsNum).padStart(2, '0')}_0.IFO`, vobPaths: [`/d/VTS_${String(vtsNum).padStart(2, '0')}_1.VOB`], pgcs });
 
-let tempDir: string | undefined;
-afterAll(async () => { if (tempDir != null) await rm(tempDir, { recursive: true, force: true }); });
+  it('picks the longest PGC across all title sets', () => {
+    const scan = { dvdDir: '/d', baseName: 'd', titleSets: [mkTs(1, [mkPgc(1, 100), mkPgc(2, 5000)]), mkTs(2, [mkPgc(1, 3000)])] };
+    expect(findLongestPgc(scan)?.pgc.durationMs).toBe(5000);
+    expect(findLongestPgc(scan)?.titleSet.vtsNum).toBe(1);
+  });
 
-it('extracts a range spanning multiple VOB parts byte-for-byte', async () => {
-  tempDir = await mkdtemp(join(tmpdir(), 'dvd-multipart-'));
-  // two "parts" of 10 sectors each, filled with distinguishable pattern bytes
-  const mkPattern = (startSector: number) => Buffer.from(Array.from({ length: 10 * 2048 }, (_, i) => (startSector + Math.floor(i / 2048)) % 251));
-  const part1 = join(tempDir, 'VTS_01_1.VOB');
-  const part2 = join(tempDir, 'VTS_01_2.VOB');
-  await writeFile(part1, mkPattern(0));
-  await writeFile(part2, mkPattern(10));
+  it('prefers the second title set when it is longer', () => {
+    const scan = { dvdDir: '/d', baseName: 'd', titleSets: [mkTs(1, [mkPgc(1, 1000)]), mkTs(2, [mkPgc(1, 9000)])] };
+    expect(findLongestPgc(scan)?.titleSet.vtsNum).toBe(2);
+  });
 
-  const outPath = join(tempDir, 'out.VOB');
-  // sectors 7..13 cross the boundary (part1: 0..9, part2: 10..19)
-  await extractDvdJobs({ vobPaths: [part1, part2], jobs: [{ outPath, ranges: [{ startSector: 7, endSector: 13 }] }] });
-
-  const out = await readFile(outPath);
-  const concat = Buffer.concat([await readFile(part1), await readFile(part2)]);
-  expect(out.length).toEqual((13 - 7 + 1) * 2048);
-  expect(out.equals(concat.subarray(7 * 2048, (13 + 1) * 2048))).toBe(true);
+  it('returns undefined for an empty scan', () => {
+    expect(findLongestPgc({ dvdDir: '/d', baseName: 'd', titleSets: [] })).toBeUndefined();
+  });
 });
