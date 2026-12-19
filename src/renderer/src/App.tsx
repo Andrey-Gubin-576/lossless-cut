@@ -2398,7 +2398,7 @@ function App() {
   // losslessly (byte copy + stream-copy remux, no re-encoding) into a temp VOB with normalized
   // monotonic timestamps; the temp files are removed on quit.
   useEffect(() => {
-    const { open, mkdir, writeFile, rm } = window.require('node:fs/promises');
+    const { open, mkdir, writeFile, rm, statfs } = window.require('node:fs/promises');
     const { app } = window.require('@electron/remote');
     const { ipcRenderer } = window.require('electron');
 
@@ -2467,6 +2467,16 @@ function App() {
         await mkdir(tempDir, { recursive: true });
         ipcRenderer.send('dvdTempFile', tempDir); // deleted by the main process on quit
 
+        // the normalization keeps a byte copy of every cell plus the remuxed VOB on disk at the same time
+        const { bavail, bsize } = await statfs(tempDir);
+        const freeBytes = Number(bavail) * Number(bsize);
+        const neededBytes = Math.round(totalBytes * 2.2);
+        if (freeBytes < neededBytes) {
+          const fmtGb = (b: number) => `${(b / 1024 ** 3).toFixed(1)} GB`;
+          errorToast(i18n.t('Not enough free space on the temporary files drive for DVD processing: need {{needed}}, have {{free}}. Free up disk space and try again.', { needed: fmtGb(neededBytes), free: fmtGb(freeBytes) }));
+          return;
+        }
+
         // 1) extract each IFO cell into its own VOB file (byte copy only); within one cell the PTS is monotonic
         setWorking({ text: `${i18n.t('Preparing DVD...')} 0%` });
         const buf = Buffer.alloc(8 << 20);
@@ -2504,10 +2514,12 @@ function App() {
         const listPath = pathJoin(tempDir, 'dvd.ffconcat');
         await writeFile(listPath, cellPaths.map((p) => `file '${p}'`).join('\n'));
 
-        // 2) stream-copy remux: the concat demuxer offsets each cell so the timestamps become monotonic
+        // 2) stream-copy remux: the concat demuxer offsets each cell so the timestamps become monotonic.
+        // No `-muxdelay 0 -muxpreload 0` here: with them, FFmpeg 9's mpeg muxer logs a "buffer underflow"
+        // line for every packet, which exceeds execa's maxBuffer on long discs and aborts the remux.
         setWorking({ text: i18n.t('Normalizing DVD timestamps...') });
         const concatPath = pathJoin(tempDir, 'concat.VOB');
-        await runFfmpeg(['-nostdin', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', '-muxdelay', '0', '-muxpreload', '0', '-f', 'vob', '-y', concatPath]);
+        await runFfmpeg(['-nostdin', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', '-f', 'vob', '-y', concatPath]);
 
         // the cell files are no longer needed (halves the temp disk usage)
         for (const cellPath of cellPaths) await rm(cellPath, { force: true }).catch(() => {});
