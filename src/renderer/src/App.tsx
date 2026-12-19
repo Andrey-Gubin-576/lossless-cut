@@ -56,7 +56,7 @@ import type {
   FileFfprobeMeta } from './ffmpeg';
 import {
   getStreamFps, isCuttingStart, isCuttingEnd,
-  readFileFfprobeMeta, getDefaultOutFormat,
+  readFileFfprobeMeta, getDefaultOutFormat, runFfmpeg,
   setCustomFfPath as ffmpegSetCustomFfPath,
   isIphoneHevc, isProblematicAvc1, tryMapChaptersToEdl,
   getTimecodeFromStreams, createChaptersFromSegments,
@@ -2390,13 +2390,22 @@ function App() {
   }, [checkFileOpened, customOutDir, detectedFps, fileDuration, filePath, loadCutSegments, withErrorHandling]);
 
   // Gubin edition: File → Open DVD folder... loads the disc like a regular video: the longest
-  // title (IFO PGC) is opened via the standard loadMedia pipeline (when the title is split into
-  // 1 GB VOB parts, they are physically merged into one temp VOB first), and the IFO chapters
-  // are then offered with the standard "import chapters as cut-segments" prompt.
+  // title (IFO PGC) is opened via the standard loadMedia pipeline and its chapters are offered
+  // with the standard "import chapters as cut-segments" prompt. Many (esp. concert) DVDs are
+  // authored with broken MPEG-PS timestamps (PTS restarts at every cell and/or non-zero start
+  // time), which makes the ffprobe duration collapse and ffmpeg -ss seek to wrong positions
+  // (the preview then shows something else than what gets cut). In that case the VOB is rebuilt
+  // losslessly (byte copy + stream-copy remux, no re-encoding) into a temp VOB with normalized
+  // monotonic timestamps; the temp files are removed on quit.
   useEffect(() => {
-    const { open } = window.require('node:fs/promises');
+    const { open, mkdir, writeFile, rm } = window.require('node:fs/promises');
     const { app } = window.require('@electron/remote');
     const { ipcRenderer } = window.require('electron');
+
+    const parseNum = (s: string | undefined) => {
+      const v = s == null ? Number.NaN : parseFloat(s);
+      return Number.isFinite(v) ? v : 0;
+    };
 
     const openDvdFolder = async () => {
       if (mustDisallowVob()) return;
@@ -2417,50 +2426,105 @@ function App() {
       }
 
       const { titleSet, pgc } = feature;
+      const ifoDurationS = pgc.durationMs / 1000;
 
-      let inputPath: string;
+      // byte positions of the concatenated VOBS (DVD sector offsets span all parts)
+      const parts: { path: string, start: number, end: number }[] = [];
+      let partPos = 0;
+      for (const p of titleSet.vobPaths) {
+        const fh = await open(p, 'r');
+        let size: number;
+        try {
+          size = (await fh.stat()).size;
+        } finally {
+          await fh.close();
+        }
+        parts.push({ path: p, start: partPos, end: partPos + size });
+        partPos += size;
+      }
+      const totalBytes = partPos;
+
+      let inputPath: string | undefined;
+      let durationFactor = 1;
+
       if (titleSet.vobPaths.length === 1) {
         inputPath = titleSet.vobPaths[0]!;
-      } else {
-        // DVD-Video VOBs are split into 1 GB parts; merge them into a single temp VOB so the
-        // standard pipeline (probe, playback, stream copy) sees one continuous video.
-        setWorking({ text: i18n.t('Merging VOB parts...') });
-        const sizes = await Promise.all(titleSet.vobPaths.map(async (p) => {
-          const fh = await open(p, 'r');
-          try { return (await fh.stat()).size; } finally { await fh.close(); }
-        }));
-        const total = sizes.reduce((a, b) => a + b, 0);
-        const mergedPath = pathJoin(app.getPath('temp'), `LosslessCut-DVD-${Date.now()}.VOB`);
-        ipcRenderer.send('dvdTempFile', mergedPath); // deleted by the main process on quit
-        const out = await open(mergedPath, 'w');
+      }
+
+      // Detect broken timestamps (PTS restarts at every cell etc.): the ffprobe duration collapses
+      // and/or the start time is far from zero. Multi-part titles are always normalized (the parts
+      // are concatenated by the remux itself, no byte merge needed).
+      let needNormalize = inputPath == null;
+      if (inputPath != null) {
+        const meta = await readFileFfprobeMeta(inputPath);
+        const probeDuration = parseNum(meta.format?.duration);
+        const probeStart = parseNum(meta.format?.start_time);
+        needNormalize = !(probeDuration > 0 && Math.abs(probeDuration - ifoDurationS) < 30 && probeStart < 1);
+      }
+
+      if (needNormalize) {
+        const tempDir = pathJoin(app.getPath('temp'), `LosslessCut-DVD-${Date.now()}`);
+        await mkdir(tempDir, { recursive: true });
+        ipcRenderer.send('dvdTempFile', tempDir); // deleted by the main process on quit
+
+        // 1) extract each IFO cell into its own VOB file (byte copy only); within one cell the PTS is monotonic
+        setWorking({ text: `${i18n.t('Preparing DVD...')} 0%` });
+        const buf = Buffer.alloc(8 << 20);
         let copied = 0;
-        try {
-          const buf = Buffer.alloc(8 << 20);
-          for (const part of titleSet.vobPaths) {
-            const fh = await open(part, 'r');
-            try {
-              const size = (await fh.stat()).size;
-              let pos = 0;
-              while (pos < size) {
-                // eslint-disable-next-line no-await-in-loop
-                const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, size - pos), pos);
-                // eslint-disable-next-line no-await-in-loop
-                await out.write(buf.subarray(0, bytesRead));
-                pos += bytesRead;
-                copied += bytesRead;
-                setWorking({ text: `${i18n.t('Merging VOB parts...')} ${Math.min(100, Math.round((copied / total) * 100))}%` });
+        const cellPaths: string[] = [];
+        for (const [i, cell] of pgc.cells.entries()) {
+          const cellPath = pathJoin(tempDir, `cell${String(i + 1).padStart(2, '0')}.vob`);
+          cellPaths.push(cellPath);
+          const out = await open(cellPath, 'w');
+          try {
+            let byteStart = cell.firstSector * 2048;
+            const byteEnd = (cell.lastSector + 1) * 2048;
+            while (byteStart < byteEnd) {
+              const part = parts.find((p) => byteStart >= p.start && byteStart < p.end);
+              if (part == null) throw new Error(`DVD cell sector ${Math.floor(byteStart / 2048)} not found in VOB files`);
+              const toRead = Math.min(buf.length, byteEnd - byteStart, part.end - byteStart);
+              const fh = await open(part.path, 'r');
+              let bytesRead: number;
+              try {
+                ({ bytesRead } = await fh.read(buf, 0, toRead, byteStart - part.start));
+              } finally {
+                await fh.close();
               }
-            } finally {
-              await fh.close();
+              // eslint-disable-next-line no-await-in-loop
+              await out.write(buf.subarray(0, bytesRead));
+              byteStart += bytesRead;
+              copied += bytesRead;
+              setWorking({ text: `${i18n.t('Preparing DVD...')} ${Math.min(99, Math.round((copied / totalBytes) * 100))}%` });
             }
+          } finally {
+            await out.close();
           }
-        } finally {
-          await out.close();
         }
-        inputPath = mergedPath;
+
+        const listPath = pathJoin(tempDir, 'dvd.ffconcat');
+        await writeFile(listPath, cellPaths.map((p) => `file '${p}'`).join('\n'));
+
+        // 2) stream-copy remux: the concat demuxer offsets each cell so the timestamps become monotonic
+        setWorking({ text: i18n.t('Normalizing DVD timestamps...') });
+        const concatPath = pathJoin(tempDir, 'concat.VOB');
+        await runFfmpeg(['-nostdin', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', '-muxdelay', '0', '-muxpreload', '0', '-f', 'vob', '-y', concatPath]);
+
+        // the cell files are no longer needed (halves the temp disk usage)
+        for (const cellPath of cellPaths) await rm(cellPath, { force: true }).catch(() => {});
+
+        // 3) the MPEG-PS muxer keeps the small concat offset (typically ≤ 0.5 s) in the copied
+        // packet timestamps; that only shifts the whole timeline uniformly, so preview and cuts
+        // stay consistent (both use -ss on the same file) and A/V sync is unaffected
+        inputPath = concatPath;
+
+        // align the IFO chapter times with the normalized timeline
+        const normMeta = await readFileFfprobeMeta(inputPath);
+        const normDuration = parseNum(normMeta.format?.duration);
+        if (normDuration > 0 && ifoDurationS > 0) durationFactor = normDuration / ifoDurationS;
       }
 
       try {
+        invariant(inputPath != null);
         await loadMedia({ filePath: inputPath });
 
         // Offer the IFO chapters exactly like embedded chapters of a regular file (same prompt, same segments).
@@ -2476,7 +2540,7 @@ function App() {
         const edl = tryMapChaptersToEdl(chapters);
         if (edl.length > 0 && (enableImportChapters === 'always' || (enableImportChapters === 'ask' && (await askForImportChapters())))) {
           console.log('Convert DVD chapters to segments', edl);
-          loadCutSegments({ segments: edl, append: false });
+          loadCutSegments({ segments: edl.map((seg) => ({ ...seg, start: seg.start * durationFactor, end: seg.end * durationFactor })), append: false });
         }
       } finally {
         setWorking(undefined);
@@ -2487,7 +2551,6 @@ function App() {
     ipcRenderer.on('openDvdDialog', fn);
     return () => { ipcRenderer.off('openDvdDialog', fn); };
   }, [handleError, loadMedia, loadCutSegments, enableImportChapters, setWorking]);
-
   useEffect(() => {
     const openFiles = async (filePaths: string[]) => userOpenFiles(filePaths.map((p) => resolvePathIfNeeded(p)));
 
