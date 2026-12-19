@@ -175,6 +175,7 @@ function App() {
   // State per application launch
   const [ffmpegInfo, setFfmpegInfo] = useState<Awaited<ReturnType<typeof runStartupCheck>>>();
   const lastOpenedPathRef = useRef<string>(undefined);
+  const dvdTempDirRef = useRef<string | undefined>(undefined); // temp dir of the loaded DVD, deleted as soon as it's no longer needed
   const [showRightBar, setShowRightBar] = useState(true);
   const [lastCommandsVisible, setLastCommandsVisible] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
@@ -827,6 +828,10 @@ function App() {
 
     if (askBeforeClose && !(await confirmDialog({ focusConfirm: true, description: i18n.t('Are you sure you want to close the current file?') }))) return;
 
+    if (dvdTempDirRef.current != null) {
+      ipcRenderer.send('dvdTempFileDeleteNow', dvdTempDirRef.current);
+      dvdTempDirRef.current = undefined;
+    }
     resetState();
     clearSegments();
   }, [isFileOpened, workingRef, askBeforeClose, confirmDialog, resetState, clearSegments]);
@@ -2463,9 +2468,14 @@ function App() {
       }
 
       if (needNormalize) {
+        if (dvdTempDirRef.current != null) { // a previous DVD was loaded without closing it first
+          ipcRenderer.send('dvdTempFileDeleteNow', dvdTempDirRef.current);
+          dvdTempDirRef.current = undefined;
+        }
         const tempDir = pathJoin(app.getPath('temp'), `LosslessCut-DVD-${Date.now()}`);
         await mkdir(tempDir, { recursive: true });
-        ipcRenderer.send('dvdTempFile', tempDir); // deleted by the main process on quit
+        ipcRenderer.send('dvdTempFile', tempDir); // deleted when the file is closed or the app quits
+        dvdTempDirRef.current = tempDir;
 
         // the normalization keeps a byte copy of every cell plus the remuxed VOB on disk at the same time
         const { bavail, bsize } = await statfs(tempDir);

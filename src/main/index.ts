@@ -12,7 +12,7 @@ import yargsParser from 'yargs-parser';
 import JSON5 from 'json5';
 import remote from '@electron/remote/main/index.js';
 import { readFile, stat } from 'node:fs/promises';
-import { unlinkSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert';
@@ -124,10 +124,60 @@ ipcMain.on('appEvent', (_e, appEvent: AppEvent) => {
 // Gubin edition: temp VOBs created when opening multi-part DVD titles are removed on quit
 const dvdTempFiles = new Set<string>();
 ipcMain.on('dvdTempFile', (_e, path: string) => { dvdTempFiles.add(path); });
+ipcMain.on('dvdTempFileDeleteNow', (_e, path: string) => {
+  dvdTempFiles.delete(path);
+  try { rmSync(path, { recursive: true, force: true }); } catch { /* in use or already gone */ }
+});
+
+// Remove the multi-GB temp files/dirs of the DVD timestamp normalization that are left behind when
+// the app was killed before will-quit could delete them. The name embeds the creation time in ms
+// (LosslessCut-DVD-<epochms>...), so anything older than an hour is from a finished session.
+function cleanStaleDvdTempFiles() {
+  try {
+    const tmpDir = app.getPath('temp');
+    for (const name of readdirSync(tmpDir)) {
+      const match = /^LosslessCut-DVD-(\d{12,13})/.exec(name);
+      if (match != null && Date.now() - Number(match[1]) > 3600_000) {
+        try { rmSync(join(tmpDir, name), { recursive: true, force: true }); } catch { /* in use, skip */ }
+      }
+    }
+  } catch { /* temp dir not readable, skip */ }
+}
+
+// The auto-updater downloads installers into the temp dir and leaves the superseded ones there;
+// delete installers older than the running version (a pending update is never touched).
+function cleanStaleInstallerDownloads() {
+  try {
+    const tmpDir = app.getPath('temp');
+    const [cMajor = 0, cMinor = 0, cPatch = 0] = app.getVersion().split('.').map((part) => Number.parseInt(part, 10));
+    for (const name of readdirSync(tmpDir)) {
+      const match = /^LosslessCut-Setup-(\d+)\.(\d+)\.(\d+)\.exe$/.exec(name);
+      if (match == null) continue;
+      const [, majorRaw, minorRaw, patchRaw] = match;
+      if (majorRaw == null || minorRaw == null || patchRaw == null) continue;
+      const major = Number.parseInt(majorRaw, 10);
+      const minor = Number.parseInt(minorRaw, 10);
+      const patch = Number.parseInt(patchRaw, 10);
+      const isOlder = major < cMajor
+        || (major === cMajor && minor < cMinor)
+        || (major === cMajor && minor === cMinor && patch < cPatch);
+      if (isOlder) {
+        try { rmSync(join(tmpDir, name), { force: true }); } catch { /* locked, skip */ }
+      }
+    }
+  } catch { /* temp dir not readable, skip */ }
+}
+
+app.whenReady().then(() => {
+  cleanStaleDvdTempFiles();
+  cleanStaleInstallerDownloads();
+});
+
 app.on('will-quit', () => {
   for (const path of dvdTempFiles) {
-    try { unlinkSync(path); } catch { /* already gone */ }
+    try { rmSync(path, { recursive: true, force: true }); } catch { /* already gone */ }
   }
+  cleanStaleDvdTempFiles();
 });
 
 async function onAwaitAppEvent(awaitEventName: string, signal: AbortSignal) {
