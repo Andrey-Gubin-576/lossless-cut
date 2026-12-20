@@ -132,16 +132,33 @@ ipcMain.on('dvdTempFileDeleteNow', (_e, path: string) => {
 // Remove the multi-GB temp files/dirs of the DVD timestamp normalization that are left behind when
 // the app was killed before will-quit could delete them. The name embeds the creation time in ms
 // (LosslessCut-DVD-<epochms>...), so anything older than an hour is from a finished session.
-function cleanStaleDvdTempFiles() {
+function collectStaleDvdTempPaths() {
+  const result: string[] = [];
   try {
     const tmpDir = app.getPath('temp');
     for (const name of readdirSync(tmpDir)) {
       const match = /^LosslessCut-DVD-(\d{12,13})/.exec(name);
-      if (match != null && Date.now() - Number(match[1]) > 3600_000) {
-        try { rmSync(join(tmpDir, name), { recursive: true, force: true }); } catch { /* in use, skip */ }
-      }
+      if (match != null && match[1] != null && Date.now() - Number(match[1]) > 3600_000) result.push(join(tmpDir, name));
     }
   } catch { /* temp dir not readable, skip */ }
+  return result;
+}
+
+// Deleting a multi-GB DVD temp dir synchronously would delay quitting (the updater's installer must
+// not find the app exe still locked, or else Inno Setup rolls back the whole installation), so the
+// actual deletion always happens in a detached process.
+function spawnDetachedRmDir(path: string) {
+  try {
+    if (process.platform === 'win32') {
+      spawn('cmd.exe', ['/d', '/c', 'rd', '/s', '/q', path], { detached: true, stdio: 'ignore' }).unref();
+    } else {
+      spawn('rm', ['-rf', '--', path], { detached: true, stdio: 'ignore' }).unref();
+    }
+  } catch { /* ignore */ }
+}
+
+function cleanStaleDvdTempFiles() {
+  for (const path of collectStaleDvdTempPaths()) spawnDetachedRmDir(path);
 }
 
 // The auto-updater downloads installers into the temp dir and leaves the superseded ones there;
@@ -174,9 +191,7 @@ app.whenReady().then(() => {
 });
 
 app.on('will-quit', () => {
-  for (const path of dvdTempFiles) {
-    try { rmSync(path, { recursive: true, force: true }); } catch { /* already gone */ }
-  }
+  for (const path of dvdTempFiles) spawnDetachedRmDir(path);
   cleanStaleDvdTempFiles();
 });
 
@@ -267,7 +282,7 @@ function createWindow() {
 
   // https://stackoverflow.com/questions/39574636/prompt-to-save-quit-before-closing-window/47434365
   mainWindow.on('close', (e) => {
-    if (!askBeforeClose) return;
+    if (!askBeforeClose || quittingForUpdate) return;
 
     assert.ok(mainWindow);
     const choice = electron.dialog.showMessageBoxSync(mainWindow, {
@@ -598,6 +613,8 @@ const showUpdateProgress = (win: BrowserWindow | undefined, receivedBytes: numbe
   void win.webContents.executeJavaScript(`document.getElementById('barInner').style.width='${percent}%';document.getElementById('progress').textContent=${JSON.stringify(formatUpdateProgress(receivedBytes, totalBytes))};`).catch(() => { /* window may be gone */ });
 };
 
+let quittingForUpdate = false; // don't ask for quit confirmation when the updater is quitting the app
+
 async function downloadUpdate(version: string) {
   let progressWindow: BrowserWindow | undefined;
   try {
@@ -644,9 +661,16 @@ async function downloadUpdate(version: string) {
     await timers.setTimeout(400);
     closeUpdateProgressWindow();
 
-    // Run the downloaded installer (Inno Setup): shows progress, replaces the app
-    const installer = spawn(destPath, ['/SILENT', '/SUPPRESSMSGBOXES', '/CLOSEAPPLICATIONS'], { detached: true, stdio: 'ignore' });
-    installer.unref();
+    // Run the downloaded installer (Inno Setup) only after this process has fully exited: if the
+    // installer starts while the app is still running, Inno finds the exe locked (or the
+    // ask-before-quit confirm dialog blocks closing) and rolls back the installation.
+    quittingForUpdate = true;
+    process.once('exit', () => {
+      try {
+        const installer = spawn(destPath, ['/SILENT', '/SUPPRESSMSGBOXES', '/CLOSEAPPLICATIONS'], { detached: true, stdio: 'ignore' });
+        installer.unref();
+      } catch { /* ignore */ }
+    });
     app.quit();
   } catch (err) {
     mainWindow?.setProgressBar(-1);
