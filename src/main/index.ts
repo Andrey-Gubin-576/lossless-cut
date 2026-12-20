@@ -150,9 +150,9 @@ function collectStaleDvdTempPaths() {
 function spawnDetachedRmDir(path: string) {
   try {
     if (process.platform === 'win32') {
-      spawn('cmd.exe', ['/d', '/c', 'rd', '/s', '/q', path], { detached: true, stdio: 'ignore' }).unref();
+      spawn('cmd.exe', ['/d', '/c', 'rd', '/s', '/q', path], { detached: true, stdio: 'ignore', cwd: app.getPath('temp') }).unref();
     } else {
-      spawn('rm', ['-rf', '--', path], { detached: true, stdio: 'ignore' }).unref();
+      spawn('rm', ['-rf', '--', path], { detached: true, stdio: 'ignore', cwd: app.getPath('temp') }).unref();
     }
   } catch { /* ignore */ }
 }
@@ -667,7 +667,7 @@ async function downloadUpdate(version: string) {
     quittingForUpdate = true;
     process.once('exit', () => {
       try {
-        const installer = spawn(destPath, ['/SILENT', '/SUPPRESSMSGBOXES', '/CLOSEAPPLICATIONS'], { detached: true, stdio: 'ignore' });
+        const installer = spawn(destPath, ['/SILENT', '/SUPPRESSMSGBOXES', '/CLOSEAPPLICATIONS'], { detached: true, stdio: 'ignore', cwd: app.getPath('temp') });
         installer.unref();
       } catch { /* ignore */ }
     });

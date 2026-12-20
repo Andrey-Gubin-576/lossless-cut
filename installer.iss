@@ -1,6 +1,6 @@
 ; LosslessCut custom installer (Inno Setup 6)
 #define MyAppName "LosslessCut"
-#define MyAppVersion "3.70.28"
+#define MyAppVersion "3.70.29"
 #define MyAppExeName "LosslessCut.exe"
 
 [Setup]
@@ -14,7 +14,7 @@ UninstallDisplayName={#MyAppName} {#MyAppVersion}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 SetupIconFile=icon-build\app.ico
 OutputDir=installer
-OutputBaseFilename=LosslessCut-Setup-3.70.28
+OutputBaseFilename=LosslessCut-Setup-3.70.29
 Compression=lzma2/max
 SolidCompression=no
 WizardStyle=modern
@@ -48,4 +48,17 @@ Filename: "{app}\{#MyAppExeName}"; Flags: nowait runasoriginaluser; Check: Shoul
 function ShouldAutoLaunchAfterInstall: Boolean;
 begin
   Result := WizardSilent;
+end;
+
+// A running instance (or a leftover background process, e.g. the crashpad handler of a killed
+// session) keeps LosslessCut.exe open, so replacing it fails with "DeleteFile: error code 5
+// (access denied)" and the whole install rolls back. This also happens when the in-app updater
+// of an older version starts setup before the app has fully exited. Kill any instances first.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Result := '';
+  Exec(ExpandConstant('{cmd}'), '/C taskkill /F /T /IM LosslessCut.exe 2>nul', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{cmd}'), '/C ping -n 2 127.0.0.1 > nul', '', SW_HIDE, ewWaitUntilTerminated, ResultCode); // ~1s for Windows to release the file handles
 end;
