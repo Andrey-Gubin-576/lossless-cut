@@ -1,18 +1,29 @@
-// Generates the festive (New Year season) Windows icon from icon-holiday.svg
-// (the regular icon with a Santa hat, VLC-style). The main process applies it to the
-// window/taskbar only between Dec 15 and Jan 14 (see isHolidaySeason in main/index.ts).
+// Generates the festive (New Year season) Windows icon: the regular clapperboard icon wearing
+// the Santa hat from VLC's festive icon (share/icons/256x256/vlc-xmas.png, GPL-2.0+). The main
+// process applies it to the window/taskbar only between Dec 15 and Jan 14 (see isHolidaySeason
+// in main/index.ts); the Gubin start-screen photo wears the same hat (NoFileLoaded.tsx).
 import sharp from 'sharp';
 import { writeFile } from 'node:fs/promises';
 
-const srcIcon = 'src/renderer/src/icon-holiday.svg';
+const srcIcon = 'src/renderer/src/icon.svg';
+const srcHat = 'src/renderer/src/santa-hat.png';
 
-const renderPng = (width: number, height: number) => sharp(srcIcon)
-  .png()
-  .resize(width, height, {
-    fit: sharp.fit.contain,
-    background: { r: 0, g: 0, b: 0, alpha: 0 },
-  })
-  .toBuffer();
+const renderPng = async (width: number, height: number) => {
+  // compose at high resolution first (sharp applies composite after resize in one pipeline,
+  // so this must be a separate step), then scale down (fit: contain keeps the whole circle visible)
+  const base = await sharp(srcIcon).resize(512, 512).png().toBuffer();
+  const hat = await sharp(srcHat).resize(215).png().toBuffer();
+  const composed = await sharp(base)
+    .composite([{ input: hat, left: 245, top: 0 }])
+    .png()
+    .toBuffer();
+  return sharp(composed)
+    .resize(width, height, {
+      fit: sharp.fit.contain,
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    })
+    .toBuffer();
+};
 
 const renderSquarePngs = (sizes: number[]) => Promise.all(sizes.map(async (size) => ({ size, data: await renderPng(size, size) })));
 

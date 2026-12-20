@@ -14,7 +14,7 @@ import { getModifier } from './hooks/useTimelineScroll';
 import Kbd from './components/Kbd';
 import mainApi from './mainApi';
 import gybinImg from './gybin.png';
-import santaHatImg from './santa-hat.svg';
+import santaHatImg from './santa-hat.png';
 
 // Festive season (New Year): the Gubin photo on the start screen wears a Santa hat, VLC-style.
 // Must match isHolidaySeason in main/index.ts: Dec 15 - Jan 14, by the machine's current date.
@@ -106,7 +106,8 @@ function NoFileLoaded({ currentCutSeg, onClick, keyBindingByAction }: {
       >
         <img src={gybinImg} alt="Андрей Губин" style={{ height: '220px', maxWidth: '30em', objectFit: 'contain', display: 'block' }} />
         {isHolidaySeason() && (
-          <img src={santaHatImg} alt="" aria-hidden style={{ position: 'absolute', width: '60%', top: '-6.5%', left: '0.5%', transform: 'rotate(-10deg)', pointerEvents: 'none' }} />
+          // the hat graphic is taken from VLC's festive icon (share/icons/256x256/vlc-xmas.png, GPL-2.0+)
+          <img src={santaHatImg} alt="" aria-hidden style={{ position: 'absolute', width: '57%', top: '-6%', left: '-3.5%', pointerEvents: 'none' }} />
         )}
       </div>
     </motion.div>
