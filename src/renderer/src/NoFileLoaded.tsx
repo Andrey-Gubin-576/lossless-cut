@@ -107,8 +107,9 @@ function NoFileLoaded({ currentCutSeg, onClick, keyBindingByAction }: {
         <img src={gybinImg} alt="Андрей Губин" style={{ height: '220px', maxWidth: '30em', objectFit: 'contain', display: 'block' }} />
         {isHolidaySeason() && (
           // the hat graphic is taken from VLC's festive icon (share/icons/256x256/vlc-xmas.png, GPL-2.0+)
-          // position/size match a 129×220 render of the photo: 72px wide, left 18px, top 2px
-          <img src={santaHatImg} alt="" aria-hidden style={{ position: 'absolute', width: '55.8%', top: '1%', left: '14%', pointerEvents: 'none' }} />
+          // placement fitted in GIMP on the full-size photo (411×700): hat 195×115 at (28, 18),
+          // scaled here to the 129×220 render → 61×36px at (9, 6)
+          <img src={santaHatImg} alt="" aria-hidden style={{ position: 'absolute', width: '47.5%', top: '2.6%', left: '6.8%', pointerEvents: 'none' }} />
         )}
       </div>
     </motion.div>
