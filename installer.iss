@@ -1,6 +1,6 @@
 ; LosslessCut custom installer (Inno Setup 6)
 #define MyAppName "LosslessCut"
-#define MyAppVersion "3.70.29"
+#define MyAppVersion "3.70.30"
 #define MyAppExeName "LosslessCut.exe"
 
 [Setup]
@@ -14,12 +14,12 @@ UninstallDisplayName={#MyAppName} {#MyAppVersion}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 SetupIconFile=icon-build\app.ico
 OutputDir=installer
-OutputBaseFilename=LosslessCut-Setup-3.70.29
+OutputBaseFilename=LosslessCut-Setup-3.70.30
 Compression=lzma2/max
 SolidCompression=no
 WizardStyle=modern
 ArchitecturesInstallIn64BitMode=x64compatible
-CloseApplications=yes
+CloseApplications=no
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
@@ -50,15 +50,36 @@ begin
   Result := WizardSilent;
 end;
 
-// A running instance (or a leftover background process, e.g. the crashpad handler of a killed
-// session) keeps LosslessCut.exe open, so replacing it fails with "DeleteFile: error code 5
-// (access denied)" and the whole install rolls back. This also happens when the in-app updater
-// of an older version starts setup before the app has fully exited. Kill any instances first.
+// A running instance (or a stuck image section left by a force-killed one) keeps LosslessCut.exe
+// undeletable: the file replace fails with "DeleteFile: error code 5 (access denied)" and the
+// whole install rolls back. Windows allows RENAMING a running exe, so instead of deleting the old
+// exe we rename it out of the way and install a fresh copy; the renamed leftovers are deleted on
+// the next install.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
+  AppDir, ExePath, Stamped, Renamed: String;
 begin
   Result := '';
+  AppDir := ExpandConstant('{app}');
+  ExePath := AppDir + '\LosslessCut.exe';
+
+  // delete leftovers of previous installs (they are never running)
+  Exec(ExpandConstant('{cmd}'), '/C del /f /q "' + AppDir + '\LosslessCut.exe.old-*" 2>nul', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+
+  // force-close any instances (incl. zombies with hidden dialogs)
   Exec(ExpandConstant('{cmd}'), '/C taskkill /F /T /IM LosslessCut.exe 2>nul', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Exec(ExpandConstant('{cmd}'), '/C ping -n 2 127.0.0.1 > nul', '', SW_HIDE, ewWaitUntilTerminated, ResultCode); // ~1s for Windows to release the file handles
+  Exec(ExpandConstant('{cmd}'), '/C ping -n 2 127.0.0.1 > nul', '', SW_HIDE, ewWaitUntilTerminated, ResultCode); // ~1s for Windows to release the handles
+
+  // move the old exe out of the way instead of replacing (deleting) it
+  if FileExists(ExePath) then begin
+    Stamped := GetDateTimeString('yyyymmddhhnnss', #0, #0);
+    Renamed := AppDir + '\LosslessCut.exe.old-' + Stamped;
+    if not RenameFile(ExePath, Renamed) then begin
+      // give Windows ~2s to release handles and retry once
+      Exec(ExpandConstant('{cmd}'), '/C ping -n 3 127.0.0.1 > nul', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      if not RenameFile(ExePath, Renamed) then
+        Result := 'Не удалось освободить файл LosslessCut.exe: он занят другим процессом. Закройте все копии LosslessCut, ПЕРЕЗАГРУЗИТЕ компьютер и запустите установщик снова.';
+    end;
+  end;
 end;
