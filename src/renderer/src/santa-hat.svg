@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 115">
+  <!-- Santa hat (festive season overlay for the Gubin start-screen photo, matches the app icon hat) -->
+  <g transform="rotate(4 90 60)">
+    <path d="M20 89 C32 53 76 23 144 25 C154 39 148 57 140 87 Z" fill="#D63A2F"/>
+    <path d="M82 71 C102 57 124 50 144 25 C154 39 148 57 140 87 Z" fill="#B92B22"/>
+    <rect x="8" y="81" width="140" height="28" rx="14" fill="#FFFFFF"/>
+    <circle cx="156" cy="27" r="20" fill="#FFFFFF"/>
+  </g>
+</svg>

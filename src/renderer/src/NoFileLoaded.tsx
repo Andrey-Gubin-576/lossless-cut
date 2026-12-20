@@ -14,6 +14,15 @@ import { getModifier } from './hooks/useTimelineScroll';
 import Kbd from './components/Kbd';
 import mainApi from './mainApi';
 import gybinImg from './gybin.png';
+import santaHatImg from './santa-hat.svg';
+
+// Festive season (New Year): the Gubin photo on the start screen wears a Santa hat, VLC-style.
+// Must match isHolidaySeason in main/index.ts: Dec 15 - Jan 14, by the machine's current date.
+function isHolidaySeason(date = new Date()) {
+  const month = date.getMonth(); // 0-based
+  const dayOfMonth = date.getDate();
+  return (month === 11 && dayOfMonth >= 15) || (month === 0 && dayOfMonth <= 14);
+}
 
 
 function Keys({ keys }: { keys: string | undefined }) {
@@ -96,6 +105,9 @@ function NoFileLoaded({ currentCutSeg, onClick, keyBindingByAction }: {
         onClick={(e) => { e.stopPropagation(); mainApi.openExternal('https://www.youtube.com/@andreygybin'); }}
       >
         <img src={gybinImg} alt="Андрей Губин" style={{ height: '220px', maxWidth: '30em', objectFit: 'contain', display: 'block' }} />
+        {isHolidaySeason() && (
+          <img src={santaHatImg} alt="" aria-hidden style={{ position: 'absolute', width: '60%', top: '-6.5%', left: '0.5%', transform: 'rotate(-10deg)', pointerEvents: 'none' }} />
+        )}
       </div>
     </motion.div>
   );
