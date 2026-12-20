@@ -12,7 +12,7 @@ import yargsParser from 'yargs-parser';
 import JSON5 from 'json5';
 import remote from '@electron/remote/main/index.js';
 import { readFile, stat } from 'node:fs/promises';
-import { readdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert';
@@ -241,11 +241,29 @@ function getSavedBounds() {
 
 const getBackgroundColor = () => (nativeTheme.shouldUseDarkColors ? '#333' : '#fff');
 
+// Festive season (New Year): the window/taskbar icon gets a Santa hat, VLC-style.
+// Dec 15 - Jan 14, current date of the machine.
+function isHolidaySeason(date = new Date()) {
+  const month = date.getMonth(); // 0-based
+  const dayOfMonth = date.getDate();
+  return (month === 11 && dayOfMonth >= 15) || (month === 0 && dayOfMonth <= 14);
+}
+
+function getFestiveIconPath() {
+  if (!isHolidaySeason()) return undefined;
+  // shipped next to ffmpeg/ffprobe via win.extraResources (icon-build/holiday.ico)
+  const iconPath = join(process.resourcesPath, 'holiday.ico');
+  return existsSync(iconPath) ? iconPath : undefined; // not shipped (dev/non-win): default icon
+}
+
 function createWindow() {
   const savedBounds = getSavedBounds();
 
+  const festiveIconPath = getFestiveIconPath();
+
   mainWindow = new BrowserWindow({
     ...savedBounds.options,
+    ...(festiveIconPath != null ? { icon: festiveIconPath } : {}),
     darkTheme: true,
     webPreferences: {
       contextIsolation: false,

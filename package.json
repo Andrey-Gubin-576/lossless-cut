@@ -4,7 +4,7 @@
   "desktopName": "losslesscut.desktop",
   "description": "The swiss army knife of lossless video/audio editing",
   "copyright": "Copyright © 2026 ${author}",
-  "version": "3.70.30",
+  "version": "3.70.31",
   "main": "./out/main/index.js",
   "homepage": "./",
   "type": "module",
@@ -355,6 +355,10 @@
         {
           "from": "ffmpeg/win32-${arch}/lib",
           "to": "."
+        },
+        {
+          "from": "icon-build/holiday.ico",
+          "to": "holiday.ico"
         }
       ],
       "icon": "icon-build/app.ico",
