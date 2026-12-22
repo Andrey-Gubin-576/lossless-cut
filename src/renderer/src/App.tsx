@@ -87,6 +87,7 @@ import {
   calculateTimelinePercent,
   getFileDir,
 } from './util';
+import { findBdmvDirPath, readBdmvStreams } from './util/bluray';
 import getSwal, { errorToast, showPlaybackFailedMessage } from './swal';
 import { adjustRate } from './util/rate-calculator';
 import { askExtractFramesAsImages } from './dialogs/extractFrames';
@@ -1879,7 +1880,18 @@ function App() {
       if (newFilePaths.length === 1 && (await lstat(firstNewFilePath)).isDirectory()) {
         console.log('Reading directory...');
         invariant(firstNewFilePath != null);
-        newFilePaths = await readDirRecursively(firstNewFilePath);
+        // Gubin edition: a Blu-ray disc root or BDMV folder opens as its STREAM/*.m2ts files (largest first)
+        const bdmvDirPath = await findBdmvDirPath(firstNewFilePath);
+        if (bdmvDirPath != null) {
+          const bdmvFiles = await readBdmvStreams(bdmvDirPath);
+          if (bdmvFiles == null) {
+            errorToast(i18n.t('No .m2ts files found in the BDMV folder'));
+            return;
+          }
+          newFilePaths = bdmvFiles;
+        } else {
+          newFilePaths = await readDirRecursively(firstNewFilePath);
+        }
       }
 
       // Only allow opening regular files
@@ -2573,6 +2585,24 @@ function App() {
     ipcRenderer.on('openDvdDialog', fn);
     return () => { ipcRenderer.off('openDvdDialog', fn); };
   }, [handleError, loadMedia, loadCutSegments, enableImportChapters, setWorking]);
+
+  // Gubin edition: File → Open Blu-ray folder... A BDMV disc root/folder resolves to its
+  // STREAM/*.m2ts files (largest first) via userOpenFiles, exactly like "Open folder", so every
+  // stream loads like a regular video and cuts/exports losslessly to .m2ts (no re-encoding).
+  useEffect(() => {
+    const { ipcRenderer } = window.require('electron');
+
+    const openBlurayFolder = async () => {
+      const { canceled, filePaths } = await showOpenDialog({ properties: ['openDirectory'], title: i18n.t('Open Blu-ray folder...') });
+      if (canceled || filePaths.length === 0) return;
+      await userOpenFiles([filePaths[0]!]);
+    };
+
+    const fn = () => openBlurayFolder().catch((err) => handleError({ err }));
+    ipcRenderer.on('openBlurayDialog', fn);
+    return () => { ipcRenderer.off('openBlurayDialog', fn); };
+  }, [handleError, userOpenFiles]);
+
   useEffect(() => {
     const openFiles = async (filePaths: string[]) => userOpenFiles(filePaths.map((p) => resolvePathIfNeeded(p)));
 

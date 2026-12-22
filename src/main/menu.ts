@@ -49,6 +49,12 @@ export default ({ app, mainWindow, newVersion, isStoreBuild, openExternal, check
           },
         },
         {
+          label: esc(t('Open Blu-ray folder...')),
+          async click() {
+            mainWindow.webContents.send('openBlurayDialog');
+          },
+        },
+        {
           label: esc(t('Open URL')),
           async click() {
             mainWindow.webContents.send('promptDownloadMediaUrl');
