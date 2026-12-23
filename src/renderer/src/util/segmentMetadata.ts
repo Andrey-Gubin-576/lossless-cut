@@ -4,7 +4,9 @@
 // Kept dependency-free so it can be unit tested without a browser environment.
 export function parseSegmentLabel(label: string): { track?: string | undefined, artist?: string | undefined, title?: string | undefined } {
   let rest = label.trim();
-  const trackMatch = /^(\d{1,3})\s*[.)\-–—]?\s+/.exec(rest);
+  // the number only counts as a track number when followed by an explicit separator
+  // (". 1 Foo" is a song *called* "1 Foo", not track 1)
+  const trackMatch = /^(\d{1,3})\s*[.)\-–—]\s+/.exec(rest);
   const track = trackMatch?.[1];
   if (trackMatch) rest = rest.slice(trackMatch[0].length).trim();
   const sepIndex = rest.indexOf(' - ');

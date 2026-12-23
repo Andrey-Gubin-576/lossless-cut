@@ -87,7 +87,7 @@ import {
   calculateTimelinePercent,
   getFileDir,
 } from './util';
-import { findBdmvDirPath, readBdmvStreams } from './util/bluray';
+import { findBdmvDirPath, readBdmvStreams, findBestPlaylistStreams } from './util/bluray';
 import getSwal, { errorToast, showPlaybackFailedMessage } from './swal';
 import { adjustRate } from './util/rate-calculator';
 import { askExtractFramesAsImages } from './dialogs/extractFrames';
@@ -1094,7 +1094,9 @@ function App() {
     invariant(fileFormat != null);
     let outFormat = fileFormat;
     if (['ape', 'tak', 'shn', 'mac'].includes(fileFormat)) {
-      const isAudioOnly = mainStreams.length > 0 && mainStreams.every((stream) => stream.codec_type === 'audio');
+      // count only real video streams, so a cover art image (disposition attached_pic) does not
+      // block the lossless audio -> FLAC fallback (same rule as isAudioOnlyFile)
+      const isAudioOnly = mainStreams.length > 0 && getRealVideoStreams(mainStreams).length === 0;
       if (isAudioOnly) {
         const fallback = 'flac';
         const confirmed = await askLosslessFallbackFormat({ from: fileFormat, to: fallback });
@@ -1880,15 +1882,14 @@ function App() {
       if (newFilePaths.length === 1 && (await lstat(firstNewFilePath)).isDirectory()) {
         console.log('Reading directory...');
         invariant(firstNewFilePath != null);
-        // Gubin edition: a Blu-ray disc root or BDMV folder opens as its STREAM/*.m2ts files (largest first)
+        // Gubin edition: a Blu-ray disc root or BDMV folder opens as its STREAM stream files.
+        // Prefer the main movie playlist order (correct part order, no menus/extras); fall back
+        // to largest-first; if there are no stream files at all, read the folder normally
+        // (keeps non-Blu-ray folders and camcorder folders without stream files working).
         const bdmvDirPath = await findBdmvDirPath(firstNewFilePath);
         if (bdmvDirPath != null) {
-          const bdmvFiles = await readBdmvStreams(bdmvDirPath);
-          if (bdmvFiles == null) {
-            errorToast(i18n.t('No .m2ts files found in the BDMV folder'));
-            return;
-          }
-          newFilePaths = bdmvFiles;
+          const bdmvFiles = (await findBestPlaylistStreams(bdmvDirPath)) ?? (await readBdmvStreams(bdmvDirPath));
+          newFilePaths = bdmvFiles ?? (await readDirRecursively(firstNewFilePath));
         } else {
           newFilePaths = await readDirRecursively(firstNewFilePath);
         }
@@ -2489,72 +2490,79 @@ function App() {
         ipcRenderer.send('dvdTempFile', tempDir); // deleted when the file is closed or the app quits
         dvdTempDirRef.current = tempDir;
 
-        // the normalization keeps a byte copy of every cell plus the remuxed VOB on disk at the same time
-        const { bavail, bsize } = await statfs(tempDir);
-        const freeBytes = Number(bavail) * Number(bsize);
-        const neededBytes = Math.round(totalBytes * 2.2);
-        if (freeBytes < neededBytes) {
-          const fmtGb = (b: number) => `${(b / 1024 ** 3).toFixed(1)} GB`;
-          errorToast(i18n.t('Not enough free space on the temporary files drive for DVD processing: need {{needed}}, have {{free}}. Free up disk space and try again.', { needed: fmtGb(neededBytes), free: fmtGb(freeBytes) }));
-          return;
-        }
-
-        // 1) extract each IFO cell into its own VOB file (byte copy only); within one cell the PTS is monotonic
-        setWorking({ text: `${i18n.t('Preparing DVD...')} 0%` });
-        const buf = Buffer.alloc(8 << 20);
-        let copied = 0;
-        const cellPaths: string[] = [];
-        for (const [i, cell] of pgc.cells.entries()) {
-          const cellPath = pathJoin(tempDir, `cell${String(i + 1).padStart(2, '0')}.vob`);
-          cellPaths.push(cellPath);
-          const out = await open(cellPath, 'w');
-          try {
-            let byteStart = cell.firstSector * 2048;
-            const byteEnd = (cell.lastSector + 1) * 2048;
-            while (byteStart < byteEnd) {
-              const part = parts.find((p) => byteStart >= p.start && byteStart < p.end);
-              if (part == null) throw new Error(`DVD cell sector ${Math.floor(byteStart / 2048)} not found in VOB files`);
-              const toRead = Math.min(buf.length, byteEnd - byteStart, part.end - byteStart);
-              const fh = await open(part.path, 'r');
-              let bytesRead: number;
-              try {
-                ({ bytesRead } = await fh.read(buf, 0, toRead, byteStart - part.start));
-              } finally {
-                await fh.close();
-              }
-              // eslint-disable-next-line no-await-in-loop
-              await out.write(buf.subarray(0, bytesRead));
-              byteStart += bytesRead;
-              copied += bytesRead;
-              setWorking({ text: `${i18n.t('Preparing DVD...')} ${Math.min(99, Math.round((copied / totalBytes) * 100))}%` });
-            }
-          } finally {
-            await out.close();
+        // everything below must always reset the working indicator, or else a failed copy/remux
+        // would leave the app stuck in the "working" state (opening files/export stays blocked)
+        try {
+          // the normalization keeps a byte copy of every cell plus the remuxed VOB on disk at the same time
+          const { bavail, bsize } = await statfs(tempDir);
+          const freeBytes = Number(bavail) * Number(bsize);
+          const neededBytes = Math.round(totalBytes * 2.2);
+          if (freeBytes < neededBytes) {
+            const fmtGb = (b: number) => `${(b / 1024 ** 3).toFixed(1)} GB`;
+            errorToast(i18n.t('Not enough free space on the temporary files drive for DVD processing: need {{needed}}, have {{free}}. Free up disk space and try again.', { needed: fmtGb(neededBytes), free: fmtGb(freeBytes) }));
+            return;
           }
+
+          // 1) extract each IFO cell into its own VOB file (byte copy only); within one cell the PTS is monotonic
+          setWorking({ text: `${i18n.t('Preparing DVD...')} 0%` });
+          const buf = Buffer.alloc(8 << 20);
+          let copied = 0;
+          const cellPaths: string[] = [];
+          for (const [i, cell] of pgc.cells.entries()) {
+            const cellPath = pathJoin(tempDir, `cell${String(i + 1).padStart(2, '0')}.vob`);
+            cellPaths.push(cellPath);
+            const out = await open(cellPath, 'w');
+            try {
+              let byteStart = cell.firstSector * 2048;
+              const byteEnd = (cell.lastSector + 1) * 2048;
+              while (byteStart < byteEnd) {
+                const part = parts.find((p) => byteStart >= p.start && byteStart < p.end);
+                if (part == null) throw new Error(`DVD cell sector ${Math.floor(byteStart / 2048)} not found in VOB files`);
+                const toRead = Math.min(buf.length, byteEnd - byteStart, part.end - byteStart);
+                const fh = await open(part.path, 'r');
+                let bytesRead: number;
+                try {
+                  ({ bytesRead } = await fh.read(buf, 0, toRead, byteStart - part.start));
+                } finally {
+                  await fh.close();
+                }
+                // eslint-disable-next-line no-await-in-loop
+                await out.write(buf.subarray(0, bytesRead));
+                byteStart += bytesRead;
+                copied += bytesRead;
+                setWorking({ text: `${i18n.t('Preparing DVD...')} ${Math.min(99, Math.round((copied / totalBytes) * 100))}%` });
+              }
+            } finally {
+              await out.close();
+            }
+          }
+
+          const listPath = pathJoin(tempDir, 'dvd.ffconcat');
+          // escape single quotes (concat demuxer quoting), or else temp paths containing a ' break the list
+          await writeFile(listPath, cellPaths.map((p) => `file '${p.replaceAll('\'', String.raw`'\'''`)}'`).join('\n'));
+
+          // 2) stream-copy remux: the concat demuxer offsets each cell so the timestamps become monotonic.
+          // No `-muxdelay 0 -muxpreload 0` here: with them, FFmpeg 9's mpeg muxer logs a "buffer underflow"
+          // line for every packet, which exceeds execa's maxBuffer on long discs and aborts the remux.
+          setWorking({ text: i18n.t('Normalizing DVD timestamps...') });
+          const concatPath = pathJoin(tempDir, 'concat.VOB');
+          await runFfmpeg(['-nostdin', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', '-f', 'vob', '-y', concatPath]);
+
+          // the cell files are no longer needed (halves the temp disk usage)
+          for (const cellPath of cellPaths) await rm(cellPath, { force: true }).catch(() => {});
+
+          // 3) the MPEG-PS muxer keeps the small concat offset (typically ≤ 0.5 s) in the copied
+          // packet timestamps; that only shifts the whole timeline uniformly, so preview and cuts
+          // stay consistent (both use -ss on the same file) and A/V sync is unaffected
+          inputPath = concatPath;
+
+          // align the IFO chapter times with the normalized timeline
+          const normMeta = await readFileFfprobeMeta(inputPath);
+          const normDuration = parseNum(normMeta.format?.duration);
+          if (normDuration > 0 && ifoDurationS > 0) durationFactor = normDuration / ifoDurationS;
+        } finally {
+          setWorking(undefined);
         }
-
-        const listPath = pathJoin(tempDir, 'dvd.ffconcat');
-        await writeFile(listPath, cellPaths.map((p) => `file '${p}'`).join('\n'));
-
-        // 2) stream-copy remux: the concat demuxer offsets each cell so the timestamps become monotonic.
-        // No `-muxdelay 0 -muxpreload 0` here: with them, FFmpeg 9's mpeg muxer logs a "buffer underflow"
-        // line for every packet, which exceeds execa's maxBuffer on long discs and aborts the remux.
-        setWorking({ text: i18n.t('Normalizing DVD timestamps...') });
-        const concatPath = pathJoin(tempDir, 'concat.VOB');
-        await runFfmpeg(['-nostdin', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', '-f', 'vob', '-y', concatPath]);
-
-        // the cell files are no longer needed (halves the temp disk usage)
-        for (const cellPath of cellPaths) await rm(cellPath, { force: true }).catch(() => {});
-
-        // 3) the MPEG-PS muxer keeps the small concat offset (typically ≤ 0.5 s) in the copied
-        // packet timestamps; that only shifts the whole timeline uniformly, so preview and cuts
-        // stay consistent (both use -ss on the same file) and A/V sync is unaffected
-        inputPath = concatPath;
-
-        // align the IFO chapter times with the normalized timeline
-        const normMeta = await readFileFfprobeMeta(inputPath);
-        const normDuration = parseNum(normMeta.format?.duration);
-        if (normDuration > 0 && ifoDurationS > 0) durationFactor = normDuration / ifoDurationS;
       }
 
       try {
@@ -2586,9 +2594,10 @@ function App() {
     return () => { ipcRenderer.off('openDvdDialog', fn); };
   }, [handleError, loadMedia, loadCutSegments, enableImportChapters, setWorking]);
 
-  // Gubin edition: File → Open Blu-ray folder... A BDMV disc root/folder resolves to its
-  // STREAM/*.m2ts files (largest first) via userOpenFiles, exactly like "Open folder", so every
-  // stream loads like a regular video and cuts/exports losslessly to .m2ts (no re-encoding).
+  // Gubin edition: File → Open Blu-ray folder... A BDMV disc root/folder resolves (via userOpenFiles)
+  // to its STREAM stream files — in the main movie playlist order when MPLS playlists are readable,
+  // otherwise largest first — exactly like "Open folder", so every stream loads like a regular video
+  // and cuts/exports losslessly to .m2ts (no re-encoding).
   useEffect(() => {
     const { ipcRenderer } = window.require('electron');
 

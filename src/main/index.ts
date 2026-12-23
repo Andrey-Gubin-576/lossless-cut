@@ -132,13 +132,17 @@ ipcMain.on('dvdTempFileDeleteNow', (_e, path: string) => {
 // Remove the multi-GB temp files/dirs of the DVD timestamp normalization that are left behind when
 // the app was killed before will-quit could delete them. The name embeds the creation time in ms
 // (LosslessCut-DVD-<epochms>...), so anything older than an hour is from a finished session.
+// Temp dirs registered by this running instance are never touched (a DVD can be open for hours).
 function collectStaleDvdTempPaths() {
   const result: string[] = [];
   try {
     const tmpDir = app.getPath('temp');
     for (const name of readdirSync(tmpDir)) {
       const match = /^LosslessCut-DVD-(\d{12,13})/.exec(name);
-      if (match != null && match[1] != null && Date.now() - Number(match[1]) > 3600_000) result.push(join(tmpDir, name));
+      if (match == null || match[1] == null || Date.now() - Number(match[1]) <= 3600_000) continue;
+      const path = join(tmpDir, name);
+      if (dvdTempFiles.has(path)) continue; // registered by this running instance (DVD still open)
+      result.push(path);
     }
   } catch { /* temp dir not readable, skip */ }
   return result;
@@ -184,11 +188,6 @@ function cleanStaleInstallerDownloads() {
     }
   } catch { /* temp dir not readable, skip */ }
 }
-
-app.whenReady().then(() => {
-  cleanStaleDvdTempFiles();
-  cleanStaleInstallerDownloads();
-});
 
 app.on('will-quit', () => {
   for (const path of dvdTempFiles) spawnDetachedRmDir(path);
@@ -394,6 +393,12 @@ async function init() {
       app.quit();
       return;
     }
+
+    // Stale temp cleanup runs only in the surviving instance, *after* the single-instance lock:
+    // if it ran before (or in a quitting second instance), it could delete the temp dirs of the
+    // already running instance while a DVD is still being processed there.
+    cleanStaleDvdTempFiles();
+    cleanStaleInstallerDownloads();
 
     // On macOS, the system enforces single instance automatically when users try to open a second instance of your app in Finder, and the open-file and open-url events will be emitted for that.
     // However when users start your app in command line, the system's single instance mechanism will be bypassed, and you have to use this method to ensure single instance.
@@ -616,7 +621,25 @@ const showUpdateProgress = (win: BrowserWindow | undefined, receivedBytes: numbe
 
 let quittingForUpdate = false; // don't ask for quit confirmation when the updater is quitting the app
 
+let updateDownloadInProgress = false; // only one download/installer run at a time (a second offer dialog can overlap)
+
 async function downloadUpdate(version: string) {
+  if (updateDownloadInProgress) {
+    logger.warn('Update download already in progress, ignoring new request');
+    try {
+      assert.ok(mainWindow);
+      await dialog.showMessageBox(mainWindow, {
+        type: 'info',
+        title: i18n.t('Downloading update'),
+        message: i18n.t('An update download is already in progress'),
+        buttons: [i18n.t('Ok')],
+        defaultId: 0,
+        noLink: true,
+      });
+    } catch { /* window may be gone */ }
+    return;
+  }
+  updateDownloadInProgress = true;
   let progressWindow: BrowserWindow | undefined;
   try {
     assert.ok(mainWindow);
@@ -690,6 +713,8 @@ async function downloadUpdate(version: string) {
       });
       if (response === 0) openExternal(getReleaseUrl(version));
     } catch { /* ignore */ }
+  } finally {
+    updateDownloadInProgress = false;
   }
 }
 

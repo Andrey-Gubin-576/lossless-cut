@@ -12,6 +12,12 @@ describe('parseSegmentLabel', () => {
     expect(parseSegmentLabel('05. Intro')).toEqual({ track: '05', title: 'Intro' });
     expect(parseSegmentLabel('Just a name')).toEqual({ title: 'Just a name' });
   });
+
+  it('does not treat a leading number as a track number without an explicit separator', () => {
+    expect(parseSegmentLabel('99 Luftballons')).toEqual({ title: '99 Luftballons' });
+    expect(parseSegmentLabel('7 Rings')).toEqual({ title: '7 Rings' });
+    expect(parseSegmentLabel('3 Doors Down - Kryptonite')).toEqual({ artist: '3 Doors Down', title: 'Kryptonite' });
+  });
 });
 
 describe('getSegmentMetadataArgs', () => {
